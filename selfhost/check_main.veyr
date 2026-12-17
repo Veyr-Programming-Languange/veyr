@@ -1,0 +1,120 @@
+// `veyr-check` driver: lex, parse, and semantically check one VEYR source
+// file with the VEYR-written front end, printing the diagnostics.
+
+import "./token.veyr";
+import "./lexer.veyr";
+import "./ast.veyr";
+import "./parser.veyr";
+import "./sema.veyr";
+import "./modules.veyr";
+
+fun count_functions(items: List<Item>) -> Int {
+    var count = 0;
+    var i = 0;
+    while i < len(items) {
+        match list_get(items, i).kind {
+            ItemKind::FunctionItem(_) => {
+                count = count + 1;
+            }
+            _ => {}
+        }
+        i = i + 1;
+    }
+    count
+}
+
+// Resolve the file owning a combined-source byte offset.
+fun file_for_offset(modules: ModuleSet, offset: Int) -> Int {
+    var found = 0;
+    var i = 0;
+    while i < len(modules.bases) {
+        if list_get(modules.bases, i) <= offset {
+            found = i;
+        }
+        i = i + 1;
+    }
+    found
+}
+
+// Rewrite a trailing " at byte N" offset into the owning file's local offset.
+fun locate_error(modules: ModuleSet, message: String) -> String {
+    let marker = " at byte ";
+    let marker_len = len(marker);
+    if len(message) < marker_len {
+        return message;
+    }
+    var found = -1;
+    var i = 0;
+    while i + marker_len <= len(message) {
+        if slice(message, i, i + marker_len) == marker {
+            found = i;
+        }
+        i = i + 1;
+    }
+    if found < 0 {
+        return message;
+    }
+    let digits = slice(message, found + marker_len, len(message));
+    var offset = 0;
+    var d = 0;
+    while d < len(digits) {
+        let b = byte_at(digits, d);
+        if b < 48 or b > 57 {
+            return message;
+        }
+        offset = offset * 10 + (b - 48);
+        d = d + 1;
+    }
+    let file_index = file_for_offset(modules, offset);
+    let base = list_get(modules.bases, file_index);
+    let path = list_get(modules.paths, file_index);
+    let head = slice(message, 0, found);
+    let local = offset - base;
+    return path + ": " + head + " at byte " + to_string(local);
+}
+
+fun main() {
+    if arg_count() < 1 {
+        panic("usage: veyr-check <file.veyr>");
+    }
+    let entry = arg(0);
+    let modules = resolve_modules(entry);
+    var had_errors = false;
+
+    var m = 0;
+    while m < len(modules.errors) {
+        println("error: " + list_get(modules.errors, m));
+        had_errors = true;
+        m = m + 1;
+    }
+
+    let lexed = lex(modules.source);
+    var e = 0;
+    while e < len(lexed.errors) {
+        println("lex error: " + locate_error(modules, list_get(lexed.errors, e)));
+        had_errors = true;
+        e = e + 1;
+    }
+
+    let parsed = parse_program(lexed.tokens);
+    var p = 0;
+    while p < len(parsed.errors) {
+        println("parse error: " + locate_error(modules, list_get(parsed.errors, p)));
+        had_errors = true;
+        p = p + 1;
+    }
+
+    if not had_errors {
+        let errors = check_program(parsed.program);
+        var i = 0;
+        while i < len(errors) {
+            println(locate_error(modules, list_get(errors, i)));
+            had_errors = true;
+            i = i + 1;
+        }
+    }
+
+    if not had_errors {
+        println("ok: " + to_string(count_functions(parsed.program.items)) + " functions");
+    }
+}
