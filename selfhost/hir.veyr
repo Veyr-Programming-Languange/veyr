@@ -1,0 +1,160 @@
+// Typed high-level intermediate representation for the VEYR-written compiler.
+//
+// Produced by the checker (`sema.veyr`) and consumed by later passes such as
+// code generation. Types stay name-based in the bootstrap HIR; aggregate
+// references (structs, enums, functions, locals, groups) are resolved to
+// indices so backends never need to redo name lookup.
+
+import "./ast.veyr";
+import "./types.veyr";
+
+struct HirFieldInfo {
+    name: String,
+    ty: Type,
+}
+
+struct HirStructInfo {
+    name: String,
+    fields: List<HirFieldInfo>,
+}
+
+struct HirVariantInfo {
+    name: String,
+    fields: List<Type>,
+}
+
+struct HirEnumInfo {
+    name: String,
+    variants: List<HirVariantInfo>,
+}
+
+struct HirLocalInfo {
+    name: String,
+    ty: Type,
+    mutable: Bool,
+}
+
+struct HirGroupFieldInfo {
+    name: String,
+    ty: Type,
+    mutable: Bool,
+}
+
+struct HirGroupInfo {
+    name: String,
+    fields: List<HirGroupFieldInfo>,
+}
+
+enum GroupAccessKind {
+    GlobalGroup(Int),
+    LocalGroup(Int),
+}
+
+struct GroupAccess {
+    kind: GroupAccessKind,
+    field: Int,
+}
+
+enum CallTarget {
+    FunctionTarget(Int),
+    BuiltinTarget(String),
+}
+
+enum HirExprOpt {
+    NoHirExpr,
+    SomeHirExpr(HirExpr),
+}
+
+enum HirExprKind {
+    HInt(Int),
+    HFloat(Float),
+    HBool(Bool),
+    HString(String),
+    HUnit,
+    HLocal(Int),
+    HUnary(UnOp, HirExpr),
+    HBinary(BinOp, HirExpr, HirExpr),
+    HCall(CallTarget, List<HirExpr>),
+    HIf(HirExpr, HirExpr, HirExprOpt),
+    HWhile(HirExpr, HirExpr),
+    HReturn(HirExprOpt),
+    HBreak,
+    HContinue,
+    HBlock(List<HirStmt>, HirExprOpt),
+    HStructInit(Int, List<HirFieldValue>),
+    HEnumInit(Int, Int, List<HirExpr>),
+    HField(HirExpr, Int),
+    HGroupField(GroupAccess),
+    HMatch(HirExpr, List<HirArm>),
+    HError,
+}
+
+struct HirFieldValue {
+    field: Int,
+    value: HirExpr,
+}
+
+struct HirExpr {
+    kind: HirExprKind,
+    ty: Type,
+    at: Int,
+}
+
+enum HirStmtKind {
+    HLet(Int, HirExpr),
+    HAssign(Int, HirExpr),
+    HGroupInit(GroupAccess, List<HirExpr>),
+    HGroupAssign(GroupAccess, HirExpr),
+    HFieldAssign(HirExpr, Int, HirExpr),
+    HExpr(HirExpr),
+}
+
+struct HirStmt {
+    kind: HirStmtKind,
+    at: Int,
+}
+
+enum HirPatKind {
+    HWildPat,
+    HBindingPat(Int),
+    HIntPat(Int),
+    HFloatPat(Float),
+    HBoolPat(Bool),
+    HStringPat(String),
+    HUnitPat,
+    HEnumPat(Int, Int, List<HirPat>),
+    HStructPat(Int, List<HirPat>),
+    HErrorPat,
+}
+
+struct HirPat {
+    kind: HirPatKind,
+    ty: Type,
+    at: Int,
+}
+
+struct HirArm {
+    pattern: HirPat,
+    guard: HirExprOpt,
+    body: HirExpr,
+    at: Int,
+}
+
+struct HirFunction {
+    name: String,
+    params: List<Int>,
+    ret: Type,
+    locals: List<HirLocalInfo>,
+    local_groups: List<HirGroupInfo>,
+    body: HirExpr,
+    at: Int,
+}
+
+struct HirProgram {
+    structs: List<HirStructInfo>,
+    enums: List<HirEnumInfo>,
+    groups: List<HirGroupInfo>,
+    functions: List<HirFunction>,
+    init: HirFunction,
+    main: Int,
+}
