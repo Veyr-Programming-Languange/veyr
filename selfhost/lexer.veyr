@@ -1,0 +1,727 @@
+// VEYR lexer written in VEYR.
+//
+// This is the first component of the self-hosted compiler front end. It is
+// compiled by Stage0 today; once the VEYR compiler can compile itself it is
+// compiled by the previous VEYR stage.
+
+import "./token.veyr";
+
+struct LexResult {
+    tokens: List<Token>,
+    errors: List<String>,
+}
+
+struct NumberScan {
+    pos: Int,
+    kind: TokenKind,
+    error: String,
+}
+
+struct StringScan {
+    pos: Int,
+    kind: TokenKind,
+    errors: List<String>,
+}
+
+fun is_digit(b: Int) -> Bool {
+    b >= 48 and b <= 57
+}
+
+fun is_alpha(b: Int) -> Bool {
+    (b >= 65 and b <= 90) or (b >= 97 and b <= 122) or b == 95
+}
+
+fun is_alnum(b: Int) -> Bool {
+    is_alpha(b) or is_digit(b)
+}
+
+fun is_ws(b: Int) -> Bool {
+    b == 32 or b == 9 or b == 10 or b == 13
+}
+
+// Byte at `pos`, or -1 past the end of the source.
+fun byte_of(src: String, pos: Int) -> Int {
+    if pos < 0 or pos >= len(src) {
+        return -1;
+    }
+    byte_at(src, pos)
+}
+
+fun pow10(exp: Int) -> Float {
+    var result = 1.0;
+    var i = 0;
+    while i < exp {
+        result = result * 10.0;
+        i = i + 1;
+    }
+    result
+}
+
+fun digit_value(b: Int) -> Int {
+    if b >= 48 and b <= 57 {
+        return b - 48;
+    }
+    if b >= 65 and b <= 90 {
+        return b - 65 + 10;
+    }
+    b - 97 + 10
+}
+
+fun keyword_kind(text: String) -> TokenKind {
+    // Word-form operators lex to the same tokens as their symbolic forms,
+    // matching the reference lexer.
+    if text == "and" {
+        return TokenKind::PunctTok("&&");
+    }
+    if text == "or" {
+        return TokenKind::PunctTok("||");
+    }
+    if text == "not" {
+        return TokenKind::PunctTok("!");
+    }
+    if text == "fun" or text == "let" or text == "var" or text == "if"
+        or text == "else" or text == "while" or text == "match"
+        or text == "struct" or text == "enum" or text == "group"
+        or text == "import" or text == "return" or text == "break"
+        or text == "continue" or text == "true" or text == "false" {
+        return TokenKind::KeywordTok(text);
+    }
+    TokenKind::IdentTok(text)
+}
+
+fun parse_int_text(text: String) -> Int {
+    var value = 0;
+    var i = 0;
+    while i < len(text) {
+        let b = byte_at(text, i);
+        if b != 95 {
+            value = value * 10 + (b - 48);
+        }
+        i = i + 1;
+    }
+    value
+}
+
+fun dec_mul_small(ds: List<Int>, factor: Int) {
+    var carry = 0;
+    var i = 0;
+    while i < len(ds) {
+        let v = list_get(ds, i) * factor + carry;
+        list_set(ds, i, v % 10);
+        carry = v / 10;
+        i = i + 1;
+    }
+    while carry > 0 {
+        push(ds, carry % 10);
+        carry = carry / 10;
+    }
+}
+
+fun dec_div2(ds: List<Int>) -> Int {
+    var carry = 0;
+    var i = len(ds) - 1;
+    while i >= 0 {
+        let cur = carry * 10 + list_get(ds, i);
+        list_set(ds, i, cur / 2);
+        carry = cur % 2;
+        i = i - 1;
+    }
+    while len(ds) > 0 and list_get(ds, len(ds) - 1) == 0 {
+        let _popped = list_pop(ds);
+    }
+    carry
+}
+
+fun dec_nonzero(ds: List<Int>) -> Bool {
+    var i = 0;
+    while i < len(ds) {
+        if list_get(ds, i) != 0 {
+            return true;
+        }
+        i = i + 1;
+    }
+    false
+}
+
+// One binary fraction bit of a decimal remainder in [0, 10^k).
+fun frac_next_bit(rem: List<Int>, k: Int) -> Int {
+    if k <= 0 {
+        return 0;
+    }
+    var carry = 0;
+    var i = 0;
+    while i < k {
+        let v = list_get(rem, i) * 2 + carry;
+        list_set(rem, i, v % 10);
+        carry = v / 10;
+        i = i + 1;
+    }
+    if carry > 0 {
+        return 1;
+    }
+    0
+}
+
+fun pow2_int(n: Int) -> Int {
+    var result = 1;
+    var i = 0;
+    while i < n {
+        result = result * 2;
+        i = i + 1;
+    }
+    result
+}
+
+fun assemble_float(b: Int, sig: Int, guard: Int, sticky: Bool) -> Float {
+    let two52 = 4503599627370496;
+    let two53 = 9007199254740992;
+    if b >= -1022 {
+        var m = sig;
+        if guard == 1 and (sticky or (m % 2 == 1)) {
+            m = m + 1;
+        }
+        var eb = b;
+        if m >= two53 {
+            m = m / 2;
+            eb = eb + 1;
+        }
+        if eb > 1023 {
+            return __veyr_f64_from_bits(9218868437227405312);
+        }
+        let bits = (eb + 1023) * two52 + (m - two52);
+        return __veyr_f64_from_bits(bits);
+    }
+    let r = 0 - 1022 - b;
+    if r > 53 {
+        return 0.0;
+    }
+    let divisor = pow2_int(r);
+    var quotient = sig / divisor;
+    let rem = sig % divisor;
+    let half = divisor / 2;
+    var up = false;
+    if rem > half {
+        up = true;
+    } else if rem == half {
+        if r == 53 {
+            if guard == 1 or sticky {
+                up = true;
+            }
+        } else {
+            if guard == 1 or sticky or (quotient % 2 == 1) {
+                up = true;
+            }
+        }
+    }
+    if up {
+        quotient = quotient + 1;
+    }
+    __veyr_f64_from_bits(quotient)
+}
+
+fun parse_float_text(text: String) -> Float {
+    let digits_be: List<Int> = list();
+    var frac_count = 0;
+    var seen_dot = false;
+    var exp_val = 0;
+    var exp_neg = false;
+    var mode = 0;
+    var i = 0;
+    while i < len(text) {
+        let b = byte_at(text, i);
+        if b != 95 {
+            if mode == 0 {
+                if b == 46 {
+                    seen_dot = true;
+                } else if b == 101 or b == 69 {
+                    mode = 1;
+                } else {
+                    let d = b - 48;
+                    push(digits_be, d);
+                    if seen_dot {
+                        frac_count = frac_count + 1;
+                    }
+                }
+            } else {
+                if b == 45 {
+                    exp_neg = true;
+                } else if b != 43 {
+                    exp_val = exp_val * 10 + (b - 48);
+                }
+            }
+        }
+        i = i + 1;
+    }
+
+    let ds: List<Int> = list();
+    var j = len(digits_be) - 1;
+    while j >= 0 {
+        push(ds, list_get(digits_be, j));
+        j = j - 1;
+    }
+    while len(ds) > 0 and list_get(ds, len(ds) - 1) == 0 {
+        let _popped = list_pop(ds);
+    }
+    if len(ds) == 0 {
+        return 0.0;
+    }
+
+    var e10 = exp_val - frac_count;
+    if exp_neg {
+        e10 = 0 - exp_val - frac_count;
+    }
+    let dlen = len(ds);
+    if dlen + e10 > 320 {
+        return __veyr_f64_from_bits(9218868437227405312);
+    }
+    if dlen + e10 < -330 {
+        return 0.0;
+    }
+
+    let int_part: List<Int> = list();
+    let rem: List<Int> = list();
+    var k = 0;
+    if e10 >= 0 {
+        var m = 0;
+        while m < e10 {
+            dec_mul_small(ds, 10);
+            m = m + 1;
+        }
+        var q = 0;
+        while q < len(ds) {
+            push(int_part, list_get(ds, q));
+            q = q + 1;
+        }
+    } else {
+        k = 0 - e10;
+        var q = k;
+        while q < len(ds) {
+            push(int_part, list_get(ds, q));
+            q = q + 1;
+        }
+        var r = 0;
+        while r < k {
+            if r < len(ds) {
+                push(rem, list_get(ds, r));
+            } else {
+                push(rem, 0);
+            }
+            r = r + 1;
+        }
+    }
+
+    // Convert the integer part to binary bits (least significant first).
+    let ib: List<Int> = list();
+    let work: List<Int> = list();
+    var w = 0;
+    while w < len(int_part) {
+        push(work, list_get(int_part, w));
+        w = w + 1;
+    }
+    while len(work) > 0 {
+        push(ib, dec_div2(work));
+    }
+
+    var b_exp = 0;
+    var sig = 0;
+    var guard = 0;
+    var sticky = false;
+    let nbits = len(ib);
+    if nbits > 0 {
+        if nbits >= 54 {
+            var idx = nbits - 1;
+            var count = 0;
+            while count < 53 {
+                sig = sig * 2 + list_get(ib, idx);
+                idx = idx - 1;
+                count = count + 1;
+            }
+            guard = list_get(ib, nbits - 54);
+            var low = 0;
+            while low < nbits - 54 {
+                if list_get(ib, low) != 0 {
+                    sticky = true;
+                }
+                low = low + 1;
+            }
+            if dec_nonzero(rem) {
+                sticky = true;
+            }
+            b_exp = nbits - 1;
+        } else {
+            var idx = nbits - 1;
+            while idx >= 0 {
+                sig = sig * 2 + list_get(ib, idx);
+                idx = idx - 1;
+            }
+            let need = 53 - nbits;
+            var p = 0;
+            while p < need {
+                sig = sig * 2 + frac_next_bit(rem, k);
+                p = p + 1;
+            }
+            guard = frac_next_bit(rem, k);
+            sticky = dec_nonzero(rem);
+            b_exp = nbits - 1;
+        }
+    } else {
+        var zeros = 0;
+        var found = false;
+        while not found {
+            let bit = frac_next_bit(rem, k);
+            if bit == 1 {
+                found = true;
+            } else {
+                zeros = zeros + 1;
+                if zeros > 1200 {
+                    return 0.0;
+                }
+            }
+        }
+        b_exp = 0 - zeros - 1;
+        sig = 1;
+        var p = 0;
+        while p < 52 {
+            sig = sig * 2 + frac_next_bit(rem, k);
+            p = p + 1;
+        }
+        guard = frac_next_bit(rem, k);
+        sticky = dec_nonzero(rem);
+    }
+    assemble_float(b_exp, sig, guard, sticky)
+}
+
+fun scan_number(src: String, start: Int) -> NumberScan {
+    var pos = start;
+    var is_float = false;
+    var error = "";
+    var kind = TokenKind::IntTok(0);
+
+    if byte_of(src, pos) == 48 {
+        let prefix = byte_of(src, pos + 1);
+        var radix = 0;
+        if prefix == 120 or prefix == 88 {
+            radix = 16;
+        } else if prefix == 98 or prefix == 66 {
+            radix = 2;
+        } else if prefix == 111 or prefix == 79 {
+            radix = 8;
+        }
+        if radix > 0 {
+            pos = pos + 2;
+            let digits_start = pos;
+            while is_alnum(byte_of(src, pos)) {
+                pos = pos + 1;
+            }
+            let digits = slice(src, digits_start, pos);
+            var value = 0;
+            var valid = true;
+            var count = 0;
+            var i = 0;
+            while i < len(digits) {
+                let b = byte_at(digits, i);
+                if b == 95 {
+                    i = i + 1;
+                    continue;
+                }
+                count = count + 1;
+                if digit_value(b) >= radix {
+                    valid = false;
+                } else {
+                    value = value * radix + digit_value(b);
+                }
+                i = i + 1;
+            }
+            if count == 0 {
+                error = "expected digits after base prefix";
+            } else if not valid {
+                error = "invalid digit in integer literal";
+            }
+            if is_alpha(byte_of(src, pos)) {
+                while is_alnum(byte_of(src, pos)) {
+                    pos = pos + 1;
+                }
+                error = "invalid suffix on numeric literal";
+            }
+            return NumberScan { pos: pos, kind: TokenKind::IntTok(value), error: error };
+        }
+    }
+
+    while is_digit(byte_of(src, pos)) or byte_of(src, pos) == 95 {
+        pos = pos + 1;
+    }
+    if byte_of(src, pos) == 46 and is_digit(byte_of(src, pos + 1)) {
+        is_float = true;
+        pos = pos + 1;
+        while is_digit(byte_of(src, pos)) or byte_of(src, pos) == 95 {
+            pos = pos + 1;
+        }
+    }
+    let e = byte_of(src, pos);
+    if e == 101 or e == 69 {
+        is_float = true;
+        pos = pos + 1;
+        let sign = byte_of(src, pos);
+        if sign == 43 or sign == 45 {
+            pos = pos + 1;
+        }
+        let exp_start = pos;
+        while is_digit(byte_of(src, pos)) or byte_of(src, pos) == 95 {
+            pos = pos + 1;
+        }
+        if pos == exp_start {
+            error = "expected digits after exponent in float literal";
+        }
+    }
+    let raw = slice(src, start, pos);
+    if is_float {
+        kind = TokenKind::FloatTok(parse_float_text(raw));
+    } else {
+        kind = TokenKind::IntTok(parse_int_text(raw));
+    }
+    if is_alpha(byte_of(src, pos)) {
+        while is_alnum(byte_of(src, pos)) {
+            pos = pos + 1;
+        }
+        error = "invalid suffix on numeric literal";
+    }
+    NumberScan { pos: pos, kind: kind, error: error }
+}
+
+fun scan_string(src: String, start: Int) -> StringScan {
+    var pos = start + 1;
+    var value = "";
+    var errors: List<String> = list();
+    var terminated = false;
+    while pos < len(src) {
+        let b = byte_at(src, pos);
+        if b == 10 or b == 13 {
+            break;
+        }
+        if b == 34 {
+            pos = pos + 1;
+            terminated = true;
+            break;
+        }
+        if b == 92 {
+            pos = pos + 1;
+            if pos >= len(src) {
+                break;
+            }
+            let esc = byte_at(src, pos);
+            if esc == 110 {
+                value = value + "\n";
+                pos = pos + 1;
+            } else if esc == 114 {
+                value = value + "\r";
+                pos = pos + 1;
+            } else if esc == 116 {
+                value = value + "\t";
+                pos = pos + 1;
+            } else if esc == 92 {
+                value = value + "\\";
+                pos = pos + 1;
+            } else if esc == 34 {
+                value = value + "\"";
+                pos = pos + 1;
+            } else if esc == 39 {
+                value = value + "'";
+                pos = pos + 1;
+            } else if esc == 48 {
+                push(errors, "NUL bytes are not allowed in string literals");
+                value = value + "0";
+                pos = pos + 1;
+            } else {
+                push(errors, "unknown escape sequence");
+                value = value + byte_to_string(esc);
+                pos = pos + 1;
+            }
+        } else {
+            value = value + byte_to_string(b);
+            pos = pos + 1;
+        }
+    }
+    if not terminated {
+        push(errors, "unterminated string literal");
+    }
+    StringScan { pos: pos, kind: TokenKind::StringTok(value), errors: errors }
+}
+
+fun two_char_punct(a: Int, b: Int) -> String {
+    if a == 45 and b == 62 {
+        return "->";
+    }
+    if a == 61 and b == 62 {
+        return "=>";
+    }
+    if a == 58 and b == 58 {
+        return "::";
+    }
+    if a == 61 and b == 61 {
+        return "==";
+    }
+    if a == 33 and b == 61 {
+        return "!=";
+    }
+    if a == 60 and b == 61 {
+        return "<=";
+    }
+    if a == 62 and b == 61 {
+        return ">=";
+    }
+    if a == 38 and b == 38 {
+        return "&&";
+    }
+    if a == 124 and b == 124 {
+        return "||";
+    }
+    ""
+}
+
+fun one_char_punct(b: Int) -> String {
+    if b == 40 {
+        return "(";
+    }
+    if b == 41 {
+        return ")";
+    }
+    if b == 123 {
+        return "{";
+    }
+    if b == 125 {
+        return "}";
+    }
+    if b == 44 {
+        return ",";
+    }
+    if b == 58 {
+        return ":";
+    }
+    if b == 59 {
+        return ";";
+    }
+    if b == 46 {
+        return ".";
+    }
+    if b == 64 {
+        return "@";
+    }
+    if b == 43 {
+        return "+";
+    }
+    if b == 45 {
+        return "-";
+    }
+    if b == 42 {
+        return "*";
+    }
+    if b == 47 {
+        return "/";
+    }
+    if b == 37 {
+        return "%";
+    }
+    if b == 61 {
+        return "=";
+    }
+    if b == 60 {
+        return "<";
+    }
+    if b == 62 {
+        return ">";
+    }
+    if b == 33 {
+        return "!";
+    }
+    ""
+}
+
+fun lex(src: String) -> LexResult {
+    group st {
+        var pos = 0;
+        var tokens: List<Token> = list();
+        var errors: List<String> = list();
+    }
+    while @st::pos < len(src) {
+        let b = byte_at(src, @st::pos);
+        if is_ws(b) {
+            @st::pos = @st::pos + 1;
+            continue;
+        }
+        if b == 47 and byte_of(src, @st::pos + 1) == 47 {
+            while @st::pos < len(src) and byte_at(src, @st::pos) != 10 {
+                @st::pos = @st::pos + 1;
+            }
+            continue;
+        }
+        if b == 47 and byte_of(src, @st::pos + 1) == 42 {
+            let start = @st::pos;
+            @st::pos = @st::pos + 2;
+            var depth = 1;
+            while depth > 0 and @st::pos < len(src) {
+                if byte_at(src, @st::pos) == 47 and byte_of(src, @st::pos + 1) == 42 {
+                    @st::pos = @st::pos + 2;
+                    depth = depth + 1;
+                } else if byte_at(src, @st::pos) == 42 and byte_of(src, @st::pos + 1) == 47 {
+                    @st::pos = @st::pos + 2;
+                    depth = depth - 1;
+                } else {
+                    @st::pos = @st::pos + 1;
+                }
+            }
+            if depth > 0 {
+                push(@st::errors, "unterminated block comment at byte " + to_string(start));
+            }
+            continue;
+        }
+        let start = @st::pos;
+        if is_alpha(b) {
+            while @st::pos < len(src) and is_alnum(byte_at(src, @st::pos)) {
+                @st::pos = @st::pos + 1;
+            }
+            let text = slice(src, start, @st::pos);
+            var kind = keyword_kind(text);
+            if text == "_" {
+                kind = TokenKind::Underscore;
+            }
+            push(@st::tokens, Token { kind: kind, start: start, end: @st::pos });
+            continue;
+        }
+        if is_digit(b) {
+            let scan = scan_number(src, start);
+            @st::pos = scan.pos;
+            push(@st::tokens, Token { kind: scan.kind, start: start, end: scan.pos });
+            if len(scan.error) > 0 {
+                push(@st::errors, scan.error);
+            }
+            continue;
+        }
+        if b == 34 {
+            let scan = scan_string(src, start);
+            @st::pos = scan.pos;
+            push(@st::tokens, Token { kind: scan.kind, start: start, end: scan.pos });
+            var e = 0;
+            while e < len(scan.errors) {
+                push(@st::errors, list_get(scan.errors, e));
+                e = e + 1;
+            }
+            continue;
+        }
+        let two = two_char_punct(b, byte_of(src, @st::pos + 1));
+        if len(two) > 0 {
+            @st::pos = @st::pos + 2;
+            push(@st::tokens, Token { kind: TokenKind::PunctTok(two), start: start, end: @st::pos });
+            continue;
+        }
+        let one = one_char_punct(b);
+        if len(one) > 0 {
+            @st::pos = @st::pos + 1;
+            push(@st::tokens, Token { kind: TokenKind::PunctTok(one), start: start, end: @st::pos });
+            continue;
+        }
+        @st::pos = @st::pos + 1;
+        push(@st::errors, "unexpected character at byte " + to_string(start));
+    }
+    push(@st::tokens, Token { kind: TokenKind::EofTok, start: @st::pos, end: @st::pos });
+    LexResult { tokens: @st::tokens, errors: @st::errors }
+}
