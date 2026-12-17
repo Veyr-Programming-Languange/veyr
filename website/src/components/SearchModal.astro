@@ -34,11 +34,12 @@
     let loadError = false;
     let selectedIndex = -1;
     let searchTimer: number | undefined;
+    const pagefindUrl = `${window.location.origin}/pagefind/pagefind.js`;
 
     async function loadPagefind() {
       if (pagefind || loadError) return pagefind;
       try {
-        pagefind = await import(/* @vite-ignore */ '/pagefind/pagefind.js');
+        pagefind = await import(/* @vite-ignore */ pagefindUrl);
         await pagefind.init();
       } catch {
         loadError = true;
@@ -75,7 +76,7 @@
       statusEl.textContent = 'Searching…';
       const engine = await loadPagefind();
       if (!engine) {
-        statusEl.textContent = 'Search is not available right now. Please try again in a moment.';
+        statusEl.textContent = 'Search index is not available. Run the production build to generate it.';
         return;
       }
       const search = await engine.search(trimmed);
@@ -114,7 +115,10 @@
       resultsEl.replaceChildren();
       statusEl.textContent = 'Search the language, guides, and reference pages.';
       setTimeout(() => input.focus(), 0);
-      await loadPagefind();
+      const engine = await loadPagefind();
+      if (!engine) {
+        statusEl.textContent = 'Search index is not available. Run the production build to generate it.';
+      }
     }
 
     document.querySelectorAll<HTMLElement>('[data-search-open]').forEach((trigger) => {
