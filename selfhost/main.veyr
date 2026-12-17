@@ -1,0 +1,22 @@
+// `veyr-lex` driver: tokenize a VEYR source file with the VEYR-written lexer.
+
+import "./token.veyr";
+import "./lexer.veyr";
+
+fun main() {
+    if arg_count() < 1 {
+        panic("usage: veyr-lex <file.veyr>");
+    }
+    let source = read_file(arg(0));
+    let result = lex(source);
+    var i = 0;
+    while i < len(result.tokens) {
+        println(describe_token(list_get(result.tokens, i)));
+        i = i + 1;
+    }
+    var e = 0;
+    while e < len(result.errors) {
+        println("error: " + list_get(result.errors, e));
+        e = e + 1;
+    }
+}
