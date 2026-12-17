@@ -1,0 +1,19 @@
+// Readable spelling: `fun`, `and`/`or`/`not`, and struct shorthand.
+
+struct Point {
+    x: Int,
+    y: Int,
+}
+
+fun in_box(p: Point) -> Bool {
+    not (p.x < 0 or p.y < 0) and p.x <= 10 and p.y <= 10
+}
+
+fun main() {
+    let x = 3;
+    let y = 4;
+    let p = Point { x, y }; // same as Point { x: x, y: y }
+    println("point = " + to_string(p.x) + "," + to_string(p.y));
+    println("in box: " + to_string(in_box(p)));
+    println("ready: " + to_string(not false and true));
+}
