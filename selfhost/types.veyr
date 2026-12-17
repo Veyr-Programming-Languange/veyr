@@ -1,0 +1,107 @@
+// Shared semantic type representation for the VEYR-written compiler.
+//
+// Kept in a separate module so both the checker (`sema.veyr`) and the typed
+// HIR (`hir.veyr`) can depend on it without an import cycle.
+
+enum Type {
+    IntType,
+    FloatType,
+    BoolType,
+    StringType,
+    UnitType,
+    NeverType,
+    ErrorType,
+    ListType(Type),
+    StructType(String),
+    EnumType(String),
+}
+
+fun type_name(ty: Type) -> String {
+    match ty {
+        Type::IntType => "Int",
+        Type::FloatType => "Float",
+        Type::BoolType => "Bool",
+        Type::StringType => "String",
+        Type::UnitType => "Unit",
+        Type::NeverType => "Never",
+        Type::ErrorType => "<error>",
+        Type::ListType(inner) => "List<" + type_name(inner) + ">",
+        Type::StructType(name) => name,
+        Type::EnumType(name) => name,
+    }
+}
+
+fun type_eq(a: Type, b: Type) -> Bool {
+    match a {
+        Type::IntType => match b { Type::IntType => true, _ => false },
+        Type::FloatType => match b { Type::FloatType => true, _ => false },
+        Type::BoolType => match b { Type::BoolType => true, _ => false },
+        Type::StringType => match b { Type::StringType => true, _ => false },
+        Type::UnitType => match b { Type::UnitType => true, _ => false },
+        Type::NeverType => match b { Type::NeverType => true, _ => false },
+        Type::ErrorType => match b { Type::ErrorType => true, _ => false },
+        Type::ListType(inner) => match b {
+            Type::ListType(other) => type_eq(inner, other),
+            _ => false,
+        },
+        Type::StructType(name) => match b {
+            Type::StructType(other) => name == other,
+            _ => false,
+        },
+        Type::EnumType(name) => match b {
+            Type::EnumType(other) => name == other,
+            _ => false,
+        },
+    }
+}
+
+fun is_error_type(ty: Type) -> Bool {
+    match ty {
+        Type::ErrorType => true,
+        _ => false,
+    }
+}
+
+fun is_never_type(ty: Type) -> Bool {
+    match ty {
+        Type::NeverType => true,
+        _ => false,
+    }
+}
+
+fun is_unit_type(ty: Type) -> Bool {
+    match ty {
+        Type::UnitType => true,
+        _ => false,
+    }
+}
+
+// Types that support `==`/`!=` and primitive displays.
+fun is_primitive_type(ty: Type) -> Bool {
+    match ty {
+        Type::IntType => true,
+        Type::FloatType => true,
+        Type::BoolType => true,
+        Type::StringType => true,
+        Type::UnitType => true,
+        _ => false,
+    }
+}
+
+// Types accepted by `print`, `println`, and `to_string`.
+fun is_printable(ty: Type) -> Bool {
+    match ty {
+        Type::IntType => true,
+        Type::FloatType => true,
+        Type::BoolType => true,
+        Type::StringType => true,
+        Type::NeverType => true,
+        Type::ErrorType => true,
+        _ => false,
+    }
+}
+
+fun is_primitive_type_name(name: String) -> Bool {
+    name == "Int" or name == "Float" or name == "Bool" or name == "String"
+        or name == "Unit" or name == "List"
+}
