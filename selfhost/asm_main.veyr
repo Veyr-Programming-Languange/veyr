@@ -1,0 +1,16 @@
+// `veyr-asm` driver: assemble VEYR-backend Intel assembly into a static ELF
+// executable without an external assembler or linker.
+
+import "./assembler.veyr";
+
+fun main() {
+    if arg_count() < 2 {
+        panic("usage: veyr-asm <input.s> <output>");
+    }
+    let input = arg(0);
+    let output = arg(1);
+    let asm_text = read_file(input);
+    if not assemble_to_file(asm_text, output) {
+        panic("failed to write output executable");
+    }
+}
