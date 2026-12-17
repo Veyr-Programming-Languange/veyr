@@ -1,0 +1,930 @@
+// Recursive-descent parser written in VEYR.
+//
+// Parser state lives in a global group (`@parser`), which lets the recursive
+// descent functions share mutable state without closures. A process parses
+// one program at a time.
+
+import "./token.veyr";
+import "./ast.veyr";
+
+struct ParseOutput {
+    program: Program,
+    errors: List<String>,
+}
+
+group parser {
+    var tokens: List<Token> = list();
+    var pos = 0;
+    var errors: List<String> = list();
+    // `if`/`while`/`match` conditions must not treat `{` as a struct literal.
+    var no_struct = false;
+}
+
+enum BinOpOpt {
+    NoBinOp,
+    SomeBinOp(BinOp),
+}
+
+fun peek_token() -> Token {
+    if @parser::pos >= len(@parser::tokens) {
+        return Token { kind: TokenKind::EofTok, start: 0, end: 0 };
+    }
+    list_get(@parser::tokens, @parser::pos)
+}
+
+fun peek_kind() -> TokenKind {
+    peek_token().kind
+}
+
+fun peek_start() -> Int {
+    peek_token().start
+}
+
+fun advance_token() -> Token {
+    let token = peek_token();
+    if @parser::pos < len(@parser::tokens) {
+        @parser::pos = @parser::pos + 1;
+    }
+    token
+}
+
+fun at_eof() -> Bool {
+    is_eof_kind(peek_kind())
+}
+
+fun error_here(message: String) {
+    push(@parser::errors, message + " at byte " + to_string(peek_start()));
+}
+
+fun check_punct(p: String) -> Bool {
+    punct_of(peek_kind()) == p
+}
+
+fun check_keyword(k: String) -> Bool {
+    keyword_of(peek_kind()) == k
+}
+
+fun check_bool_keyword(k: String) -> Bool {
+    check_keyword(k) and (k == "true" or k == "false")
+}
+
+fun expect_punct(p: String) -> Bool {
+    if check_punct(p) {
+        let _t = advance_token();
+        return true;
+    }
+    error_here("expected `" + p + "`");
+    false
+}
+
+fun expect_keyword(k: String) -> Bool {
+    if check_keyword(k) {
+        let _t = advance_token();
+        return true;
+    }
+    error_here("expected `" + k + "`");
+    false
+}
+
+fun expect_ident_name(what: String) -> Ident {
+    let kind = peek_kind();
+    let name = ident_of(kind);
+    if len(name) > 0 {
+        let token = advance_token();
+        return Ident { name: name, start: token.start, end: token.end };
+    }
+    error_here("expected " + what);
+    let at = peek_start();
+    Ident { name: "", start: at, end: at }
+}
+
+fun is_block_like(expr: Expr) -> Bool {
+    match expr.kind {
+        ExprKind::BlockExpr(_) => true,
+        ExprKind::IfExpr(_) => true,
+        ExprKind::MatchExpr(_) => true,
+        ExprKind::WhileExpr(_) => true,
+        _ => false,
+    }
+}
+
+fun sync_item() {
+    while not at_eof() {
+        if check_keyword("fun") or check_keyword("struct") or check_keyword("enum")
+            or check_keyword("group") or check_keyword("import") {
+            return;
+        }
+        let _t = advance_token();
+    }
+}
+
+fun sync_stmt() {
+    while not at_eof() {
+        if check_punct(";") {
+            let _t = advance_token();
+            return;
+        }
+        if check_punct("}") {
+            return;
+        }
+        let _t = advance_token();
+    }
+}
+
+// --- Types ----------------------------------------------------------------
+
+fun parse_type() -> TypeRef {
+    let start = peek_start();
+    if check_punct("(") {
+        let _open = advance_token();
+        let _close = expect_punct(")");
+        return TypeRef { name: "Unit", args: list(), start: start, end: peek_start() };
+    }
+    let ident = expect_ident_name("type name");
+    let args: List<TypeRef> = list();
+    if check_punct("<") {
+        let _lt = advance_token();
+        while not check_punct(">") and not at_eof() {
+            push(args, parse_type());
+            if not check_punct(",") {
+                break;
+            }
+            let _comma = advance_token();
+        }
+        let _gt = expect_punct(">");
+    }
+    TypeRef { name: ident.name, args: args, start: start, end: peek_start() }
+}
+
+// --- Patterns -------------------------------------------------------------
+
+fun parse_pattern() -> Pattern {
+    let start = peek_start();
+    let kind = peek_kind();
+    if is_underscore_kind(kind) {
+        let _t = advance_token();
+        return Pattern { kind: PatternKind::WildcardPat, start: start, end: peek_start() };
+    }
+    if is_int_kind(kind) {
+        let _t = advance_token();
+        return Pattern {
+            kind: PatternKind::IntPat(int_of(kind)),
+            start: start,
+            end: peek_start(),
+        };
+    }
+    if is_float_kind(kind) {
+        let _t = advance_token();
+        return Pattern {
+            kind: PatternKind::FloatPat(float_of(kind)),
+            start: start,
+            end: peek_start(),
+        };
+    }
+    if is_string_kind(kind) {
+        let _t = advance_token();
+        return Pattern {
+            kind: PatternKind::StringPat(string_of(kind)),
+            start: start,
+            end: peek_start(),
+        };
+    }
+    if check_bool_keyword("true") {
+        let _t = advance_token();
+        return Pattern { kind: PatternKind::BoolPat(true), start: start, end: peek_start() };
+    }
+    if check_bool_keyword("false") {
+        let _t = advance_token();
+        return Pattern { kind: PatternKind::BoolPat(false), start: start, end: peek_start() };
+    }
+    if check_punct("(") {
+        let _open = advance_token();
+        let _close = expect_punct(")");
+        return Pattern { kind: PatternKind::UnitPat, start: start, end: peek_start() };
+    }
+    if check_punct("-") {
+        let _minus = advance_token();
+        let inner = peek_kind();
+        if is_int_kind(inner) {
+            let _t = advance_token();
+            return Pattern {
+                kind: PatternKind::IntPat(0 - int_of(inner)),
+                start: start,
+                end: peek_start(),
+            };
+        }
+        if is_float_kind(inner) {
+            let _t = advance_token();
+            return Pattern {
+                kind: PatternKind::FloatPat(0.0 - float_of(inner)),
+                start: start,
+                end: peek_start(),
+            };
+        }
+        error_here("expected a number after `-` in pattern");
+        return Pattern { kind: PatternKind::ErrorPat, start: start, end: start };
+    }
+    let name = ident_of(kind);
+    if len(name) > 0 {
+        let ident = advance_token();
+        if check_punct("::") {
+            let _colon = advance_token();
+            let variant = expect_ident_name("variant name");
+            let fields: List<Pattern> = list();
+            if check_punct("(") {
+                let _open = advance_token();
+                while not check_punct(")") and not at_eof() {
+                    push(fields, parse_pattern());
+                    if not check_punct(",") {
+                        break;
+                    }
+                    let _comma = advance_token();
+                }
+                let _close = expect_punct(")");
+            }
+            return Pattern {
+                kind: PatternKind::EnumPat(name, variant.name, fields),
+                start: start,
+                end: peek_start(),
+            };
+        }
+        if check_punct("{") {
+            let _open = advance_token();
+            let fields: List<PatternField> = list();
+            while not check_punct("}") and not at_eof() {
+                let fname = expect_ident_name("field name");
+                var pattern = Pattern {
+                    kind: PatternKind::BindingPat(fname.name),
+                    start: fname.start,
+                    end: fname.end,
+                };
+                if check_punct(":") {
+                    let _colon = advance_token();
+                    pattern = parse_pattern();
+                }
+                push(fields, PatternField { name: fname, pattern: pattern });
+                if not check_punct(",") {
+                    break;
+                }
+                let _comma = advance_token();
+            }
+            let _close = expect_punct("}");
+            return Pattern {
+                kind: PatternKind::StructPat(name, fields),
+                start: start,
+                end: peek_start(),
+            };
+        }
+        return Pattern {
+            kind: PatternKind::BindingPat(name),
+            start: ident.start,
+            end: ident.end,
+        };
+    }
+    error_here("expected a pattern");
+    let _t = advance_token();
+    Pattern { kind: PatternKind::ErrorPat, start: start, end: start }
+}
+
+// --- Expressions ----------------------------------------------------------
+
+fun binop_of(kind: TokenKind) -> BinOpOpt {
+    let p = punct_of(kind);
+    if p == "||" {
+        return BinOpOpt::SomeBinOp(BinOp::OrOp);
+    }
+    if p == "&&" {
+        return BinOpOpt::SomeBinOp(BinOp::AndOp);
+    }
+    if p == "==" {
+        return BinOpOpt::SomeBinOp(BinOp::EqOp);
+    }
+    if p == "!=" {
+        return BinOpOpt::SomeBinOp(BinOp::NeOp);
+    }
+    if p == "<" {
+        return BinOpOpt::SomeBinOp(BinOp::LtOp);
+    }
+    if p == "<=" {
+        return BinOpOpt::SomeBinOp(BinOp::LeOp);
+    }
+    if p == ">" {
+        return BinOpOpt::SomeBinOp(BinOp::GtOp);
+    }
+    if p == ">=" {
+        return BinOpOpt::SomeBinOp(BinOp::GeOp);
+    }
+    if p == "+" {
+        return BinOpOpt::SomeBinOp(BinOp::AddOp);
+    }
+    if p == "-" {
+        return BinOpOpt::SomeBinOp(BinOp::SubOp);
+    }
+    if p == "*" {
+        return BinOpOpt::SomeBinOp(BinOp::MulOp);
+    }
+    if p == "/" {
+        return BinOpOpt::SomeBinOp(BinOp::DivOp);
+    }
+    if p == "%" {
+        return BinOpOpt::SomeBinOp(BinOp::RemOp);
+    }
+    let k = keyword_of(kind);
+    if k == "or" {
+        return BinOpOpt::SomeBinOp(BinOp::OrOp);
+    }
+    if k == "and" {
+        return BinOpOpt::SomeBinOp(BinOp::AndOp);
+    }
+    BinOpOpt::NoBinOp
+}
+
+fun is_no_binop(op: BinOpOpt) -> Bool {
+    match op {
+        BinOpOpt::NoBinOp => true,
+        _ => false,
+    }
+}
+
+fun binop_value(op: BinOpOpt) -> BinOp {
+    match op {
+        BinOpOpt::SomeBinOp(value) => value,
+        BinOpOpt::NoBinOp => BinOp::AddOp,
+    }
+}
+
+fun binop_prec(op: BinOp) -> Int {
+    match op {
+        BinOp::OrOp => 1,
+        BinOp::AndOp => 2,
+        BinOp::EqOp => 3,
+        BinOp::NeOp => 3,
+        BinOp::LtOp => 4,
+        BinOp::LeOp => 4,
+        BinOp::GtOp => 4,
+        BinOp::GeOp => 4,
+        BinOp::AddOp => 5,
+        BinOp::SubOp => 5,
+        BinOp::MulOp => 6,
+        BinOp::DivOp => 6,
+        BinOp::RemOp => 6,
+    }
+}
+
+fun parse_expr() -> Expr {
+    parse_expr_prec(0)
+}
+
+fun parse_expr_prec(min_prec: Int) -> Expr {
+    var lhs = parse_unary();
+    while true {
+        let op_opt = binop_of(peek_kind());
+        if is_no_binop(op_opt) {
+            break;
+        }
+        let op = binop_value(op_opt);
+        if binop_prec(op) < min_prec {
+            break;
+        }
+        let _op = advance_token();
+        let rhs = parse_expr_prec(binop_prec(op) + 1);
+        let start = lhs.start;
+        let end = rhs.end;
+        lhs = Expr {
+            kind: ExprKind::BinaryExpr(op, lhs, rhs),
+            start: start,
+            end: end,
+        };
+    }
+    lhs
+}
+
+fun parse_unary() -> Expr {
+    let start = peek_start();
+    if check_punct("-") {
+        let _t = advance_token();
+        let operand = parse_unary();
+        let end = operand.end;
+        return Expr { kind: ExprKind::UnaryExpr(UnOp::NegOp, operand), start: start, end: end };
+    }
+    if check_punct("!") or check_keyword("not") {
+        let _t = advance_token();
+        let operand = parse_unary();
+        let end = operand.end;
+        return Expr { kind: ExprKind::UnaryExpr(UnOp::NotOp, operand), start: start, end: end };
+    }
+    parse_postfix()
+}
+
+fun parse_postfix() -> Expr {
+    var expr = parse_primary();
+    var keep_going = true;
+    while keep_going {
+        if check_punct("(") {
+            let _open = advance_token();
+            let args: List<Expr> = list();
+            while not check_punct(")") and not at_eof() {
+                push(args, parse_expr());
+                if not check_punct(",") {
+                    break;
+                }
+                let _comma = advance_token();
+            }
+            let _close = expect_punct(")");
+            let start = expr.start;
+            expr = Expr {
+                kind: ExprKind::CallExpr(expr, args),
+                start: start,
+                end: peek_start(),
+            };
+        } else if check_punct(".") {
+            let _dot = advance_token();
+            let field = expect_ident_name("field name");
+            let start = expr.start;
+            let end = field.end;
+            expr = Expr {
+                kind: ExprKind::FieldExpr(expr, field),
+                start: start,
+                end: end,
+            };
+        } else {
+            keep_going = false;
+        }
+    }
+    expr
+}
+
+fun parse_struct_init(name: Ident) -> Expr {
+    let _open = advance_token();
+    let fields: List<FieldInit> = list();
+    while not check_punct("}") and not at_eof() {
+        let fname = expect_ident_name("field name");
+        var value = Expr {
+            kind: ExprKind::IdentExpr(fname.name),
+            start: fname.start,
+            end: fname.end,
+        };
+        if check_punct(":") {
+            let _colon = advance_token();
+            value = parse_expr();
+        }
+        push(fields, FieldInit { name: fname, value: value });
+        if not check_punct(",") {
+            break;
+        }
+        let _comma = advance_token();
+    }
+    let _close = expect_punct("}");
+    Expr {
+        kind: ExprKind::StructInitExpr(name, fields),
+        start: name.start,
+        end: peek_start(),
+    }
+}
+
+fun parse_if() -> Expr {
+    let start = peek_start();
+    let _kw = advance_token();
+    let saved = @parser::no_struct;
+    @parser::no_struct = true;
+    let cond = parse_expr();
+    @parser::no_struct = saved;
+    let then_branch = parse_block();
+    var else_branch = ExprOpt::NoExpr;
+    if check_keyword("else") {
+        let _else = advance_token();
+        if check_keyword("if") {
+            else_branch = ExprOpt::SomeExpr(parse_if());
+        } else {
+            let block_start = peek_start();
+            let block = parse_block();
+            else_branch = ExprOpt::SomeExpr(Expr {
+                kind: ExprKind::BlockExpr(block),
+                start: block_start,
+                end: peek_start(),
+            });
+        }
+    }
+    Expr {
+        kind: ExprKind::IfExpr(IfExpr {
+            cond: cond,
+            then_branch: then_branch,
+            else_branch: else_branch,
+        }),
+        start: start,
+        end: peek_start(),
+    }
+}
+
+fun parse_while() -> Expr {
+    let start = peek_start();
+    let _kw = advance_token();
+    let saved = @parser::no_struct;
+    @parser::no_struct = true;
+    let cond = parse_expr();
+    @parser::no_struct = saved;
+    let body = parse_block();
+    Expr {
+        kind: ExprKind::WhileExpr(WhileExpr { cond: cond, body: body }),
+        start: start,
+        end: peek_start(),
+    }
+}
+
+fun parse_match() -> Expr {
+    let start = peek_start();
+    let _kw = advance_token();
+    let saved = @parser::no_struct;
+    @parser::no_struct = true;
+    let scrutinee = parse_expr();
+    @parser::no_struct = saved;
+    let arms: List<MatchArm> = list();
+    if expect_punct("{") {
+        while not check_punct("}") and not at_eof() {
+            let arm_start = peek_start();
+            let pattern = parse_pattern();
+            var guard = ExprOpt::NoExpr;
+            if check_keyword("if") {
+                let _if = advance_token();
+                guard = ExprOpt::SomeExpr(parse_expr());
+            }
+            let _arrow = expect_punct("=>");
+            let body = parse_expr();
+            if check_punct(",") {
+                let _comma = advance_token();
+            }
+            push(arms, MatchArm {
+                pattern: pattern,
+                guard: guard,
+                body: body,
+                start: arm_start,
+                end: peek_start(),
+            });
+        }
+        let _close = expect_punct("}");
+    }
+    Expr {
+        kind: ExprKind::MatchExpr(MatchExpr { scrutinee: scrutinee, arms: arms }),
+        start: start,
+        end: peek_start(),
+    }
+}
+
+fun parse_primary() -> Expr {
+    let start = peek_start();
+    let kind = peek_kind();
+    if is_int_kind(kind) {
+        let _t = advance_token();
+        return Expr { kind: ExprKind::IntLit(int_of(kind)), start: start, end: peek_start() };
+    }
+    if is_float_kind(kind) {
+        let _t = advance_token();
+        return Expr { kind: ExprKind::FloatLit(float_of(kind)), start: start, end: peek_start() };
+    }
+    if is_string_kind(kind) {
+        let _t = advance_token();
+        return Expr { kind: ExprKind::StringLit(string_of(kind)), start: start, end: peek_start() };
+    }
+    if check_bool_keyword("true") {
+        let _t = advance_token();
+        return Expr { kind: ExprKind::BoolLit(true), start: start, end: peek_start() };
+    }
+    if check_bool_keyword("false") {
+        let _t = advance_token();
+        return Expr { kind: ExprKind::BoolLit(false), start: start, end: peek_start() };
+    }
+    if check_punct("(") {
+        let _open = advance_token();
+        if check_punct(")") {
+            let _close = advance_token();
+            return Expr { kind: ExprKind::UnitLit, start: start, end: peek_start() };
+        }
+        let inner = parse_expr();
+        let _close = expect_punct(")");
+        return inner;
+    }
+    if check_punct("{") {
+        let block = parse_block();
+        return Expr { kind: ExprKind::BlockExpr(block), start: start, end: peek_start() };
+    }
+    if check_keyword("if") {
+        return parse_if();
+    }
+    if check_keyword("while") {
+        return parse_while();
+    }
+    if check_keyword("match") {
+        return parse_match();
+    }
+    if check_keyword("return") {
+        let _t = advance_token();
+        var operand = ExprOpt::NoExpr;
+        if not check_punct(";") and not check_punct("}") and not at_eof() {
+            operand = ExprOpt::SomeExpr(parse_expr());
+        }
+        return Expr { kind: ExprKind::ReturnExpr(operand), start: start, end: peek_start() };
+    }
+    if check_keyword("break") {
+        let _t = advance_token();
+        return Expr { kind: ExprKind::BreakExpr, start: start, end: peek_start() };
+    }
+    if check_keyword("continue") {
+        let _t = advance_token();
+        return Expr { kind: ExprKind::ContinueExpr, start: start, end: peek_start() };
+    }
+    if check_punct("@") {
+        let at = advance_token();
+        let group_ident = expect_ident_name("group name");
+        let _colon = expect_punct("::");
+        let member = expect_ident_name("group member name");
+        return Expr {
+            kind: ExprKind::GroupExpr(group_ident, member),
+            start: at.start,
+            end: member.end,
+        };
+    }
+    if is_ident_kind(kind) {
+        let ident = expect_ident_name("expression");
+        if check_punct("::") {
+            let _colon = advance_token();
+            let variant = expect_ident_name("variant name");
+            return Expr {
+                kind: ExprKind::PathExpr(ident.name, variant.name),
+                start: ident.start,
+                end: variant.end,
+            };
+        }
+        if check_punct("{") and not @parser::no_struct {
+            return parse_struct_init(ident);
+        }
+        return Expr { kind: ExprKind::IdentExpr(ident.name), start: ident.start, end: ident.end };
+    }
+    error_here("expected an expression");
+    let _t = advance_token();
+    Expr { kind: ExprKind::ErrorExpr, start: start, end: start }
+}
+
+// --- Statements and blocks ------------------------------------------------
+
+fun parse_let_stmt() -> Stmt {
+    let start = peek_start();
+    var mutable = false;
+    if check_keyword("var") {
+        mutable = true;
+    }
+    let _kw = advance_token();
+    let name = expect_ident_name("variable name");
+    var ty = TypeOpt::NoType;
+    if check_punct(":") {
+        let _colon = advance_token();
+        ty = TypeOpt::SomeType(parse_type());
+    }
+    let _eq = expect_punct("=");
+    let init = parse_expr();
+    let _semi = expect_punct(";");
+    Stmt {
+        kind: StmtKind::LetStmt(mutable, name, ty, init),
+        start: start,
+        end: peek_start(),
+    }
+}
+
+fun parse_group() -> GroupDef {
+    let _kw = advance_token();
+    let name = expect_ident_name("group name");
+    let fields: List<GroupFieldDef> = list();
+    if expect_punct("{") {
+        while not check_punct("}") and not at_eof() {
+            let before = @parser::pos;
+            var mutable = false;
+            if check_keyword("let") {
+                let _kw = advance_token();
+            } else if check_keyword("var") {
+                mutable = true;
+                let _kw = advance_token();
+            } else {
+                error_here("expected `let` or `var` inside group");
+            }
+            let fname = expect_ident_name("group member name");
+            var ty = TypeOpt::NoType;
+            if check_punct(":") {
+                let _colon = advance_token();
+                ty = TypeOpt::SomeType(parse_type());
+            }
+            let _eq = expect_punct("=");
+            let init = parse_expr();
+            let _semi = expect_punct(";");
+            push(fields, GroupFieldDef {
+                mutable: mutable,
+                name: fname,
+                ty: ty,
+                init: init,
+            });
+            if @parser::pos == before {
+                let _t = advance_token();
+            }
+        }
+        let _close = expect_punct("}");
+    }
+    GroupDef { name: name, fields: fields }
+}
+
+fun parse_block() -> Block {
+    let start = peek_start();
+    let stmts: List<Stmt> = list();
+    var tail = ExprOpt::NoExpr;
+    if not expect_punct("{") {
+        return Block { stmts: stmts, tail: tail, start: start, end: start };
+    }
+    while not check_punct("}") and not at_eof() {
+        let before = @parser::pos;
+        if check_keyword("let") or check_keyword("var") {
+            push(stmts, parse_let_stmt());
+        } else if check_keyword("group") {
+            let gstart = peek_start();
+            let group_def = parse_group();
+            push(stmts, Stmt {
+                kind: StmtKind::GroupStmt(group_def),
+                start: gstart,
+                end: peek_start(),
+            });
+        } else {
+            let expr = parse_expr();
+            if check_punct("=") {
+                let _eq = advance_token();
+                let value = parse_expr();
+                let _semi = expect_punct(";");
+                push(stmts, Stmt {
+                    kind: StmtKind::AssignStmt(expr, value),
+                    start: expr.start,
+                    end: peek_start(),
+                });
+            } else if check_punct(";") {
+                let _semi = advance_token();
+                push(stmts, Stmt {
+                    kind: StmtKind::ExprStmt(expr),
+                    start: expr.start,
+                    end: peek_start(),
+                });
+            } else if check_punct("}") {
+                tail = ExprOpt::SomeExpr(expr);
+            } else if is_block_like(expr) {
+                push(stmts, Stmt {
+                    kind: StmtKind::ExprStmt(expr),
+                    start: expr.start,
+                    end: peek_start(),
+                });
+            } else {
+                error_here("expected `;` after expression");
+                push(stmts, Stmt {
+                    kind: StmtKind::ExprStmt(expr),
+                    start: expr.start,
+                    end: peek_start(),
+                });
+                sync_stmt();
+            }
+        }
+        if @parser::pos == before {
+            let _t = advance_token();
+        }
+    }
+    let end = peek_start();
+    let _close = expect_punct("}");
+    Block { stmts: stmts, tail: tail, start: start, end: end }
+}
+
+// --- Items ----------------------------------------------------------------
+
+fun parse_function() -> Function {
+    let _kw = advance_token();
+    let name = expect_ident_name("function name");
+    let params: List<Param> = list();
+    if expect_punct("(") {
+        while not check_punct(")") and not at_eof() {
+            let pname = expect_ident_name("parameter name");
+            let _colon = expect_punct(":");
+            let ty = parse_type();
+            push(params, Param { name: pname, ty: ty });
+            if not check_punct(",") {
+                break;
+            }
+            let _comma = advance_token();
+        }
+        let _close = expect_punct(")");
+    }
+    var ret = TypeOpt::NoType;
+    if check_punct("->") {
+        let _arrow = advance_token();
+        ret = TypeOpt::SomeType(parse_type());
+    }
+    let body = parse_block();
+    Function { name: name, params: params, ret: ret, body: body }
+}
+
+fun parse_struct() -> StructDef {
+    let _kw = advance_token();
+    let name = expect_ident_name("struct name");
+    let fields: List<FieldDef> = list();
+    if expect_punct("{") {
+        while not check_punct("}") and not at_eof() {
+            let fname = expect_ident_name("field name");
+            let _colon = expect_punct(":");
+            let ty = parse_type();
+            push(fields, FieldDef { name: fname, ty: ty });
+            if not check_punct(",") {
+                break;
+            }
+            let _comma = advance_token();
+        }
+        let _close = expect_punct("}");
+    }
+    StructDef { name: name, fields: fields }
+}
+
+fun parse_enum() -> EnumDef {
+    let _kw = advance_token();
+    let name = expect_ident_name("enum name");
+    let variants: List<VariantDef> = list();
+    if expect_punct("{") {
+        while not check_punct("}") and not at_eof() {
+            let vname = expect_ident_name("variant name");
+            let fields: List<TypeRef> = list();
+            if check_punct("(") {
+                let _open = advance_token();
+                while not check_punct(")") and not at_eof() {
+                    push(fields, parse_type());
+                    if not check_punct(",") {
+                        break;
+                    }
+                    let _comma = advance_token();
+                }
+                let _close = expect_punct(")");
+            }
+            push(variants, VariantDef { name: vname, fields: fields });
+            if not check_punct(",") {
+                break;
+            }
+            let _comma = advance_token();
+        }
+        let _close = expect_punct("}");
+    }
+    EnumDef { name: name, variants: variants }
+}
+
+fun parse_import() -> ImportDef {
+    let _kw = advance_token();
+    let path = string_of(peek_kind());
+    if len(path) > 0 {
+        let _t = advance_token();
+    } else {
+        error_here("expected a string path after `import`");
+    }
+    let _semi = expect_punct(";");
+    ImportDef { path: path }
+}
+
+fun parse_item() -> Item {
+    let start = peek_start();
+    if check_keyword("fun") {
+        let f = parse_function();
+        return Item { kind: ItemKind::FunctionItem(f), start: start, end: peek_start() };
+    }
+    if check_keyword("struct") {
+        let sd = parse_struct();
+        return Item { kind: ItemKind::StructItem(sd), start: start, end: peek_start() };
+    }
+    if check_keyword("enum") {
+        let ed = parse_enum();
+        return Item { kind: ItemKind::EnumItem(ed), start: start, end: peek_start() };
+    }
+    if check_keyword("group") {
+        let gd = parse_group();
+        return Item { kind: ItemKind::GroupItem(gd), start: start, end: peek_start() };
+    }
+    if check_keyword("import") {
+        let id = parse_import();
+        return Item { kind: ItemKind::ImportItem(id), start: start, end: peek_start() };
+    }
+    error_here("expected `fun`, `struct`, `enum`, `group`, or `import` at top level");
+    let _t = advance_token();
+    Item { kind: ItemKind::ErrorItem, start: start, end: start }
+}
+
+fun parse_program(tokens: List<Token>) -> ParseOutput {
+    @parser::tokens = tokens;
+    @parser::pos = 0;
+    @parser::errors = list();
+    @parser::no_struct = false;
+    let items: List<Item> = list();
+    while not at_eof() {
+        let before = @parser::pos;
+        push(items, parse_item());
+        if @parser::pos == before {
+            let _t = advance_token();
+        }
+    }
+    ParseOutput {
+        program: Program { items: items },
+        errors: @parser::errors,
+    }
+}
