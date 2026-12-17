@@ -555,6 +555,46 @@ impl GroupBinding {
     }
 }
 
+fn mk_local_expr(id: LocalId, ty: Type, span: Span) -> TypedExpr {
+    TypedExpr {
+        kind: ExprKind::Local(id),
+        ty,
+        span,
+    }
+}
+
+fn mk_int_expr(value: i64, span: Span) -> TypedExpr {
+    TypedExpr {
+        kind: ExprKind::Int(value),
+        ty: Type::Int,
+        span,
+    }
+}
+
+fn mk_bool_expr(value: bool, span: Span) -> TypedExpr {
+    TypedExpr {
+        kind: ExprKind::Bool(value),
+        ty: Type::Bool,
+        span,
+    }
+}
+
+fn mk_assign_stmt(local: LocalId, value: TypedExpr) -> TypedStmt {
+    TypedStmt::Assign { local, value }
+}
+
+fn mk_add_one_expr(id: LocalId, span: Span) -> TypedExpr {
+    TypedExpr {
+        kind: ExprKind::Binary {
+            op: ast::BinOp::Add,
+            lhs: Box::new(mk_local_expr(id, Type::Int, span)),
+            rhs: Box::new(mk_int_expr(1, span)),
+        },
+        ty: Type::Int,
+        span,
+    }
+}
+
 struct FnChecker<'a> {
     structs: &'a [StructInfo],
     enums: &'a [EnumInfo],
@@ -667,11 +707,18 @@ impl<'a> FnChecker<'a> {
             AExprKind::Ident(name) => self
                 .lookup(name)
                 .map_or(false, |local| self.locals[local].mutable),
-            AExprKind::GroupAccess { group, member } => self
-                .lookup_group(&group.name)
-                .and_then(|binding| self.lookup_group_field(binding, member))
-                .map_or(false, |(_, _, mutable)| mutable),
-            AExprKind::Field { base, .. } => self.place_root_is_mutable(base),
+            AExprKind::Field { base, field } => {
+                if let AExprKind::Ident(name) = &base.kind {
+                    if self.lookup(name).is_none() {
+                        if let Some(binding) = self.lookup_group(name) {
+                            return self
+                                .lookup_group_field(binding, field)
+                                .map_or(false, |(_, _, mutable)| mutable);
+                        }
+                    }
+                }
+                self.place_root_is_mutable(base)
+            }
             _ => false,
         }
     }
@@ -689,6 +736,16 @@ impl<'a> FnChecker<'a> {
                 span,
             );
         }
+        let id = self.locals.len();
+        self.locals.push(LocalInfo {
+            name: name.to_string(),
+            ty,
+            mutable,
+        });
+        id
+    }
+
+    fn add_hidden_local(&mut self, name: &str, ty: Type, mutable: bool) -> LocalId {
         let id = self.locals.len();
         self.locals.push(LocalInfo {
             name: name.to_string(),
@@ -911,42 +968,45 @@ impl<'a> FnChecker<'a> {
                     let _ = self.check_expr(value, None);
                     self.error(format!("undefined variable `{name}`"), target.span);
                     TypedStmt::Expr(self.err_expr(*span))
-                } else if let AExprKind::GroupAccess { group, member } = &target.kind {
-                    let Some(binding) = self.lookup_group(&group.name) else {
-                        let _ = self.check_expr(value, None);
-                        self.error(format!("undefined group `{}`", group.name), group.span);
-                        return TypedStmt::Expr(self.err_expr(*span));
-                    };
-                    let resolved = self.lookup_group_field(binding, member);
-                    let grp = self.group_name_of(binding);
-                    match resolved {
-                        Some((idx, field_ty, mutable)) => {
-                            let value_typed = self.check_expr(value, Some(&field_ty));
-                            if !mutable {
-                                self.error(
-                                    format!(
-                                        "cannot assign to immutable group member `@{grp}::{}`; declare it with `var` in the group",
-                                        member.name
-                                    ),
-                                    *span,
-                                );
+                } else if let AExprKind::Field { base, field } = &target.kind {
+                    // Direct group member assignment: `group.member = value`.
+                    if let AExprKind::Ident(name) = &base.kind {
+                        if self.lookup(name).is_none() {
+                            if let Some(binding) = self.lookup_group(name) {
+                                let grp = self.group_name_of(binding);
+                                return match self.lookup_group_field(binding, field) {
+                                    Some((idx, field_ty, mutable)) => {
+                                        let value_typed = self.check_expr(value, Some(&field_ty));
+                                        if !mutable {
+                                            self.error(
+                                                format!(
+                                                    "cannot assign to immutable group member `{grp}.{}`; declare it with `var` in the group",
+                                                    field.name
+                                                ),
+                                                *span,
+                                            );
+                                        }
+                                        TypedStmt::GroupAssign {
+                                            group: binding.access(),
+                                            field: idx,
+                                            value: value_typed,
+                                        }
+                                    }
+                                    None => {
+                                        let _ = self.check_expr(value, None);
+                                        self.error(
+                                            format!(
+                                                "group `{grp}` has no member `{}`",
+                                                field.name
+                                            ),
+                                            field.span,
+                                        );
+                                        TypedStmt::Expr(self.err_expr(*span))
+                                    }
+                                };
                             }
-                            TypedStmt::GroupAssign {
-                                group: binding.access(),
-                                field: idx,
-                                value: value_typed,
-                            }
-                        }
-                        None => {
-                            let _ = self.check_expr(value, None);
-                            self.error(
-                                format!("group `{grp}` has no member `{}`", member.name),
-                                member.span,
-                            );
-                            TypedStmt::Expr(self.err_expr(*span))
                         }
                     }
-                } else if let AExprKind::Field { base, field } = &target.kind {
                     let base_typed = self.check_expr(base, None);
                     if base_typed.ty == Type::Error {
                         let _ = self.check_expr(value, None);
@@ -1038,6 +1098,7 @@ impl<'a> FnChecker<'a> {
                 ty: Type::String,
                 span,
             },
+            AExprKind::Interp(parts) => self.check_interp(parts, span),
             AExprKind::Unit => TypedExpr {
                 kind: ExprKind::Unit,
                 ty: Type::Unit,
@@ -1055,7 +1116,7 @@ impl<'a> FnChecker<'a> {
                     let note = if let Some(binding) = self.lookup_group(name) {
                         let grp = self.group_name_of(binding);
                         Some(format!(
-                            "`{grp}` is a group; access its members with `@{grp}::member`"
+                            "`{grp}` is a group; access its members with `{grp}.member`"
                         ))
                     } else if self.func_ids.contains_key(name) {
                         Some(format!("`{name}` is a function; call it with `{name}(...)`"))
@@ -1073,33 +1134,6 @@ impl<'a> FnChecker<'a> {
                     self.diags.push(diag);
                     self.err_expr(span)
                 }
-            }
-            AExprKind::GroupAccess { group, member } => {
-                let Some(binding) = self.lookup_group(&group.name) else {
-                    self.error(format!("undefined group `{}`", group.name), group.span);
-                    return self.err_expr(span);
-                };
-                let grp = self.group_name_of(binding);
-                match self.lookup_group_field(binding, member) {
-                    Some((idx, ty, _)) => TypedExpr {
-                        kind: ExprKind::GroupField {
-                            group: binding.access(),
-                            field: idx,
-                        },
-                        ty,
-                        span,
-                    },
-                    None => {
-                        self.error(
-                            format!("group `{grp}` has no member `{}`", member.name),
-                            member.span,
-                        );
-                        self.err_expr(span)
-                    }
-                }
-            }
-            AExprKind::Path { enum_name, variant } => {
-                self.check_enum_variant_value(enum_name, variant, span)
             }
             AExprKind::Block(block) => self.check_block_inner(block, expected),
             AExprKind::If {
@@ -1122,6 +1156,7 @@ impl<'a> FnChecker<'a> {
                     span,
                 }
             }
+            AExprKind::For { var, iter, body } => self.check_for(var, iter, body, span),
             AExprKind::Return(operand) => {
                 let ret = self.ret.clone();
                 if ret == Type::Unit {
@@ -1168,7 +1203,7 @@ impl<'a> FnChecker<'a> {
             }
             AExprKind::Break => {
                 if self.loop_depth == 0 {
-                    self.error("`break` is only allowed inside a `while` loop", span);
+                    self.error("`break` is only allowed inside a loop", span);
                 }
                 TypedExpr {
                     kind: ExprKind::Break,
@@ -1178,7 +1213,7 @@ impl<'a> FnChecker<'a> {
             }
             AExprKind::Continue => {
                 if self.loop_depth == 0 {
-                    self.error("`continue` is only allowed inside a `while` loop", span);
+                    self.error("`continue` is only allowed inside a loop", span);
                 }
                 TypedExpr {
                     kind: ExprKind::Continue,
@@ -1227,6 +1262,38 @@ impl<'a> FnChecker<'a> {
             AExprKind::Binary { op, lhs, rhs } => self.check_binary(*op, lhs, rhs, span),
             AExprKind::Call { callee, args } => self.check_call(callee, args, span, expected),
             AExprKind::Field { base, field } => {
+                // `group.member` and `Enum.Variant` resolve before ordinary
+                // struct field access.
+                if let AExprKind::Ident(name) = &base.kind {
+                    if self.lookup(name).is_none() {
+                        if let Some(binding) = self.lookup_group(name) {
+                            let grp = self.group_name_of(binding);
+                            return match self.lookup_group_field(binding, field) {
+                                Some((idx, ty, _)) => TypedExpr {
+                                    kind: ExprKind::GroupField {
+                                        group: binding.access(),
+                                        field: idx,
+                                    },
+                                    ty,
+                                    span,
+                                },
+                                None => {
+                                    self.error(
+                                        format!(
+                                            "group `{grp}` has no member `{}`",
+                                            field.name
+                                        ),
+                                        field.span,
+                                    );
+                                    self.err_expr(span)
+                                }
+                            };
+                        }
+                        if self.enum_ids.contains_key(name) {
+                            return self.check_enum_variant_value(name, &field.name, span);
+                        }
+                    }
+                }
                 let base_typed = self.check_expr(base, None);
                 match base_typed.ty.clone() {
                     Type::Struct(sid) => {
@@ -1271,7 +1338,10 @@ impl<'a> FnChecker<'a> {
                     other => {
                         let name = self.tn(&other);
                         self.error(
-                            format!("type `{name}` has no fields (cannot access `{}`)", field.name),
+                            format!(
+                                "type `{name}` has no fields (cannot access `{}`)",
+                                field.name
+                            ),
                             field.span,
                         );
                         self.err_expr(span)
@@ -1279,6 +1349,377 @@ impl<'a> FnChecker<'a> {
                 }
             }
             AExprKind::StructInit { name, fields } => self.check_struct_init(name, fields, span),
+        }
+    }
+
+    fn check_interp(&mut self, parts: &[ast::InterpPart], span: Span) -> TypedExpr {
+        let mut pieces: Vec<TypedExpr> = Vec::new();
+        let mut failed = false;
+        for part in parts {
+            match part {
+                ast::InterpPart::Literal(text) => {
+                    if !text.is_empty() {
+                        pieces.push(TypedExpr {
+                            kind: ExprKind::String(text.clone()),
+                            ty: Type::String,
+                            span,
+                        });
+                    }
+                }
+                ast::InterpPart::Expr(expr) => {
+                    let typed = self.check_expr(expr, None);
+                    match typed.ty {
+                        Type::Int
+                        | Type::Float
+                        | Type::Bool
+                        | Type::String
+                        | Type::Never
+                        | Type::Error => {
+                            if typed.ty == Type::Error {
+                                failed = true;
+                            } else {
+                                let ty = if typed.ty == Type::Never {
+                                    Type::Never
+                                } else {
+                                    Type::String
+                                };
+                                let expr_span = expr.span;
+                                pieces.push(TypedExpr {
+                                    kind: ExprKind::Call {
+                                        target: CallTarget::Builtin(Builtin::ToString),
+                                        args: vec![typed],
+                                    },
+                                    ty,
+                                    span: expr_span,
+                                });
+                            }
+                        }
+                        other => {
+                            let found = self.tn(&other);
+                            self.error(
+                                format!(
+                                    "string interpolation cannot format values of type `{found}`; only Int, Float, Bool, and String can be interpolated"
+                                ),
+                                expr.span,
+                            );
+                            failed = true;
+                        }
+                    }
+                }
+            }
+        }
+        if failed {
+            return self.err_expr(span);
+        }
+        let mut iter = pieces.into_iter();
+        let Some(mut acc) = iter.next() else {
+            return TypedExpr {
+                kind: ExprKind::String(String::new()),
+                ty: Type::String,
+                span,
+            };
+        };
+        for piece in iter {
+            let lt = acc.ty.clone();
+            let rt = piece.ty.clone();
+            let ty = self.binary_result(ast::BinOp::Add, &lt, &rt, span);
+            acc = TypedExpr {
+                kind: ExprKind::Binary {
+                    op: ast::BinOp::Add,
+                    lhs: Box::new(acc),
+                    rhs: Box::new(piece),
+                },
+                ty,
+                span,
+            };
+        }
+        acc.span = span;
+        acc
+    }
+
+    fn check_for(
+        &mut self,
+        var: &ast::Ident,
+        iter: &ast::ForIter,
+        body: &Block,
+        span: Span,
+    ) -> TypedExpr {
+        match iter {
+            ast::ForIter::Range {
+                start,
+                end,
+                inclusive,
+            } => {
+                let start_typed = self.check_expr(start, Some(&Type::Int));
+                let end_typed = self.check_expr(end, Some(&Type::Int));
+                let diverges = start_typed.ty == Type::Never || end_typed.ty == Type::Never;
+                self.scopes.push(HashMap::new());
+                self.group_scopes.push(HashMap::new());
+                let var_id = self.declare_binding(&var.name, Type::Int, false, var.span);
+                self.loop_depth += 1;
+                let body_typed = self.check_block(body, Some(&Type::Unit));
+                self.loop_depth -= 1;
+                self.scopes.pop();
+                self.group_scopes.pop();
+
+                let iter_id = self.add_hidden_local("__veyr_for_iter", Type::Int, true);
+                let end_id = self.add_hidden_local("__veyr_for_end", Type::Int, false);
+                let mut stmts = vec![
+                    TypedStmt::Let {
+                        local: iter_id,
+                        init: start_typed,
+                    },
+                    TypedStmt::Let {
+                        local: end_id,
+                        init: end_typed,
+                    },
+                ];
+                if *inclusive {
+                    let running_id =
+                        self.add_hidden_local("__veyr_for_running", Type::Bool, true);
+                    stmts.push(TypedStmt::Let {
+                        local: running_id,
+                        init: mk_bool_expr(true, span),
+                    });
+                    let iter_l = || mk_local_expr(iter_id, Type::Int, span);
+                    let end_l = || mk_local_expr(end_id, Type::Int, span);
+                    let running_l = || mk_local_expr(running_id, Type::Bool, span);
+                    let bind = TypedStmt::Let {
+                        local: var_id,
+                        init: iter_l(),
+                    };
+                    let stop_block = TypedExpr {
+                        kind: ExprKind::Block {
+                            stmts: vec![mk_assign_stmt(
+                                running_id,
+                                mk_bool_expr(false, span),
+                            )],
+                            tail: None,
+                        },
+                        ty: Type::Unit,
+                        span,
+                    };
+                    let inc_block = TypedExpr {
+                        kind: ExprKind::Block {
+                            stmts: vec![mk_assign_stmt(iter_id, mk_add_one_expr(iter_id, span))],
+                            tail: None,
+                        },
+                        ty: Type::Unit,
+                        span,
+                    };
+                    let eq = TypedExpr {
+                        kind: ExprKind::Binary {
+                            op: ast::BinOp::Eq,
+                            lhs: Box::new(iter_l()),
+                            rhs: Box::new(end_l()),
+                        },
+                        ty: Type::Bool,
+                        span,
+                    };
+                    let step_if = TypedExpr {
+                        kind: ExprKind::If {
+                            cond: Box::new(eq),
+                            then_branch: Box::new(stop_block),
+                            else_branch: Some(Box::new(inc_block)),
+                        },
+                        ty: Type::Unit,
+                        span,
+                    };
+                    let loop_body = TypedExpr {
+                        kind: ExprKind::Block {
+                            stmts: vec![
+                                bind,
+                                TypedStmt::Expr(step_if),
+                                TypedStmt::Expr(body_typed),
+                            ],
+                            tail: None,
+                        },
+                        ty: Type::Unit,
+                        span: body.span,
+                    };
+                    let le = TypedExpr {
+                        kind: ExprKind::Binary {
+                            op: ast::BinOp::Le,
+                            lhs: Box::new(iter_l()),
+                            rhs: Box::new(end_l()),
+                        },
+                        ty: Type::Bool,
+                        span,
+                    };
+                    let cond = TypedExpr {
+                        kind: ExprKind::Binary {
+                            op: ast::BinOp::And,
+                            lhs: Box::new(running_l()),
+                            rhs: Box::new(le),
+                        },
+                        ty: Type::Bool,
+                        span,
+                    };
+                    stmts.push(TypedStmt::Expr(TypedExpr {
+                        kind: ExprKind::While {
+                            cond: Box::new(cond),
+                            body: Box::new(loop_body),
+                        },
+                        ty: Type::Unit,
+                        span,
+                    }));
+                } else {
+                    let bind = TypedStmt::Let {
+                        local: var_id,
+                        init: mk_local_expr(iter_id, Type::Int, span),
+                    };
+                    let step = mk_assign_stmt(iter_id, mk_add_one_expr(iter_id, span));
+                    let loop_body = TypedExpr {
+                        kind: ExprKind::Block {
+                            stmts: vec![bind, step, TypedStmt::Expr(body_typed)],
+                            tail: None,
+                        },
+                        ty: Type::Unit,
+                        span: body.span,
+                    };
+                    let cond = TypedExpr {
+                        kind: ExprKind::Binary {
+                            op: ast::BinOp::Lt,
+                            lhs: Box::new(mk_local_expr(iter_id, Type::Int, span)),
+                            rhs: Box::new(mk_local_expr(end_id, Type::Int, span)),
+                        },
+                        ty: Type::Bool,
+                        span,
+                    };
+                    stmts.push(TypedStmt::Expr(TypedExpr {
+                        kind: ExprKind::While {
+                            cond: Box::new(cond),
+                            body: Box::new(loop_body),
+                        },
+                        ty: Type::Unit,
+                        span,
+                    }));
+                }
+                let ty = if diverges { Type::Never } else { Type::Unit };
+                TypedExpr {
+                    kind: ExprKind::Block { stmts, tail: None },
+                    ty,
+                    span,
+                }
+            }
+            ast::ForIter::List(list_expr) => {
+                let list_typed = self.check_expr(list_expr, None);
+                let mut collection_error = false;
+                let mut diverges = false;
+                let elem = match list_typed.ty.clone() {
+                    Type::List(elem) => *elem,
+                    Type::Never => {
+                        diverges = true;
+                        Type::Error
+                    }
+                    Type::Error => {
+                        collection_error = true;
+                        Type::Error
+                    }
+                    other => {
+                        let found = self.tn(&other);
+                        self.error(
+                            format!("`for` loop expects a List or an Int range, found `{found}`"),
+                            list_expr.span,
+                        );
+                        collection_error = true;
+                        Type::Error
+                    }
+                };
+                self.scopes.push(HashMap::new());
+                self.group_scopes.push(HashMap::new());
+                let var_id = self.declare_binding(&var.name, elem.clone(), false, var.span);
+                self.loop_depth += 1;
+                let body_typed = self.check_block(body, Some(&Type::Unit));
+                self.loop_depth -= 1;
+                self.scopes.pop();
+                self.group_scopes.pop();
+                if collection_error {
+                    return self.err_expr(span);
+                }
+                if diverges {
+                    return TypedExpr {
+                        kind: ExprKind::Block {
+                            stmts: vec![TypedStmt::Expr(list_typed)],
+                            tail: None,
+                        },
+                        ty: Type::Never,
+                        span,
+                    };
+                }
+                let list_ty = Type::List(Box::new(elem.clone()));
+                let list_id = self.add_hidden_local("__veyr_for_list", list_ty.clone(), false);
+                let idx_id = self.add_hidden_local("__veyr_for_index", Type::Int, true);
+                let end_id = self.add_hidden_local("__veyr_for_end", Type::Int, false);
+                let len_expr = TypedExpr {
+                    kind: ExprKind::Call {
+                        target: CallTarget::Builtin(Builtin::ListLen),
+                        args: vec![mk_local_expr(list_id, list_ty.clone(), span)],
+                    },
+                    ty: Type::Int,
+                    span,
+                };
+                let get_expr = TypedExpr {
+                    kind: ExprKind::Call {
+                        target: CallTarget::Builtin(Builtin::ListGet),
+                        args: vec![
+                            mk_local_expr(list_id, list_ty, span),
+                            mk_local_expr(idx_id, Type::Int, span),
+                        ],
+                    },
+                    ty: elem,
+                    span,
+                };
+                let stmts = vec![
+                    TypedStmt::Let {
+                        local: list_id,
+                        init: list_typed,
+                    },
+                    TypedStmt::Let {
+                        local: idx_id,
+                        init: mk_int_expr(0, span),
+                    },
+                    TypedStmt::Let {
+                        local: end_id,
+                        init: len_expr,
+                    },
+                    TypedStmt::Expr(TypedExpr {
+                        kind: ExprKind::While {
+                            cond: Box::new(TypedExpr {
+                                kind: ExprKind::Binary {
+                                    op: ast::BinOp::Lt,
+                                    lhs: Box::new(mk_local_expr(idx_id, Type::Int, span)),
+                                    rhs: Box::new(mk_local_expr(end_id, Type::Int, span)),
+                                },
+                                ty: Type::Bool,
+                                span,
+                            }),
+                            body: Box::new(TypedExpr {
+                                kind: ExprKind::Block {
+                                    stmts: vec![
+                                        TypedStmt::Let {
+                                            local: var_id,
+                                            init: get_expr,
+                                        },
+                                        mk_assign_stmt(idx_id, mk_add_one_expr(idx_id, span)),
+                                        TypedStmt::Expr(body_typed),
+                                    ],
+                                    tail: None,
+                                },
+                                ty: Type::Unit,
+                                span: body.span,
+                            }),
+                        },
+                        ty: Type::Unit,
+                        span,
+                    }),
+                ];
+                TypedExpr {
+                    kind: ExprKind::Block { stmts, tail: None },
+                    ty: Type::Unit,
+                    span,
+                }
+            }
         }
     }
 
@@ -1470,21 +1911,136 @@ impl<'a> FnChecker<'a> {
         expected: Option<&Type>,
     ) -> TypedExpr {
         match &callee.kind {
-            AExprKind::Ident(name) => self.check_named_call(name, args, span, expected),
-            AExprKind::Path { enum_name, variant } => {
-                self.check_variant_call(enum_name, variant, args, span)
+            AExprKind::Ident(name) => {
+                if self.struct_ids.contains_key(name) {
+                    return self.check_struct_init_positional(name, callee.span, args, span);
+                }
+                if self.enum_ids.contains_key(name) {
+                    for arg in args {
+                        let _ = self.check_expr(arg, None);
+                    }
+                    self.diags.push(
+                        Diagnostic::error(
+                            format!("`{name}` is an enum and cannot be called"),
+                            callee.span,
+                        )
+                        .with_note(format!(
+                            "construct a variant with `{name}.Variant(...)`"
+                        )),
+                    );
+                    return self.err_expr(span);
+                }
+                self.check_named_call(name, args, span, expected)
+            }
+            AExprKind::Field { base, field } => {
+                if let AExprKind::Ident(enum_name) = &base.kind {
+                    if self.enum_ids.contains_key(enum_name) {
+                        return self.check_variant_call(
+                            enum_name,
+                            &field.name,
+                            args,
+                            span,
+                        );
+                    }
+                }
+                self.check_method_call(base, field, args, span, expected)
             }
             _ => {
                 for arg in args {
                     let _ = self.check_expr(arg, None);
                 }
                 self.error(
-                    "expression is not callable; only functions and enum variants can be called",
+                    "expression is not callable; only functions, methods, structs, and enum variants can be called",
                     callee.span,
                 );
                 self.err_expr(span)
             }
         }
+    }
+
+    fn check_struct_init_positional(
+        &mut self,
+        name: &str,
+        name_span: Span,
+        args: &[Expr],
+        span: Span,
+    ) -> TypedExpr {
+        let Some(&sid) = self.struct_ids.get(name) else {
+            for arg in args {
+                let _ = self.check_expr(arg, None);
+            }
+            self.error(format!("unknown struct `{name}`"), name_span);
+            return self.err_expr(span);
+        };
+        let field_infos = self.structs[sid].fields.clone();
+        if args.len() != field_infos.len() {
+            for arg in args {
+                let _ = self.check_expr(arg, None);
+            }
+            self.error(
+                format!(
+                    "struct `{}` expects {} field{}, found {} argument{}; construct it as `{}(...)` in field order or `{} {{ ... }}` by name",
+                    name,
+                    field_infos.len(),
+                    if field_infos.len() == 1 { "" } else { "s" },
+                    args.len(),
+                    if args.len() == 1 { "" } else { "s" },
+                    name,
+                    name
+                ),
+                span,
+            );
+            return self.err_expr(span);
+        }
+        let mut typed_fields = Vec::new();
+        for (idx, (arg, field)) in args.iter().zip(field_infos.iter()).enumerate() {
+            let typed = self.check_expr(arg, Some(&field.ty));
+            typed_fields.push((idx, typed));
+        }
+        TypedExpr {
+            kind: ExprKind::StructInit {
+                struct_id: sid,
+                fields: typed_fields,
+            },
+            ty: Type::Struct(sid),
+            span,
+        }
+    }
+
+    fn check_method_call(
+        &mut self,
+        receiver: &Expr,
+        method: &ast::Ident,
+        args: &[Expr],
+        span: Span,
+        expected: Option<&Type>,
+    ) -> TypedExpr {
+        let alias = match method.name.as_str() {
+            "get" if !self.func_ids.contains_key("get") => Some("list_get"),
+            "set" if !self.func_ids.contains_key("set") => Some("list_set"),
+            "pop" if !self.func_ids.contains_key("pop") => Some("list_pop"),
+            _ => None,
+        };
+        let resolved = alias.unwrap_or(method.name.as_str());
+        if !is_builtin(resolved) && !self.func_ids.contains_key(resolved) {
+            let receiver_typed = self.check_expr(receiver, None);
+            for arg in args {
+                let _ = self.check_expr(arg, None);
+            }
+            let found = self.tn(&receiver_typed.ty);
+            self.error(
+                format!(
+                    "undefined method `{}` on type `{found}`; there is no function or builtin named `{resolved}`",
+                    method.name
+                ),
+                span,
+            );
+            return self.err_expr(span);
+        }
+        let mut all = Vec::with_capacity(args.len() + 1);
+        all.push(receiver.clone());
+        all.extend_from_slice(args);
+        self.check_named_call(resolved, &all, span, expected)
     }
 
     fn check_named_call(
@@ -2198,7 +2754,7 @@ impl<'a> FnChecker<'a> {
         if arity != 0 {
             self.error(
                 format!(
-                    "enum variant `{enum_name}::{variant}` expects {arity} field{}; construct it with `{enum_name}::{variant}(...)`",
+                    "enum variant `{enum_name}.{variant}` expects {arity} field{}; construct it with `{enum_name}.{variant}(...)`",
                     if arity == 1 { "" } else { "s" }
                 ),
                 span,
@@ -2251,7 +2807,7 @@ impl<'a> FnChecker<'a> {
             }
             self.error(
                 format!(
-                    "enum variant `{enum_name}::{variant}` expects {} argument{}, found {}",
+                    "enum variant `{enum_name}.{variant}` expects {} argument{}, found {}",
                     field_tys.len(),
                     if field_tys.len() == 1 { "" } else { "s" },
                     args.len()
@@ -2285,7 +2841,7 @@ impl<'a> FnChecker<'a> {
             let mut diag = Diagnostic::error(format!("unknown struct `{}`", name.name), name.span);
             if self.enum_ids.contains_key(&name.name) {
                 diag = diag.with_note(format!(
-                    "`{}` is an enum; construct a variant with `{}::Variant(...)`",
+                    "`{}` is an enum; construct a variant with `{}.Variant(...)`",
                     name.name, name.name
                 ));
             }
@@ -2565,7 +3121,7 @@ impl<'a> FnChecker<'a> {
                 if fields.len() != field_tys.len() {
                     self.error(
                         format!(
-                            "enum variant `{enum_name}::{variant}` has {} field{}, but the pattern has {}",
+                            "enum variant `{enum_name}.{variant}` has {} field{}, but the pattern has {}",
                             field_tys.len(),
                             if field_tys.len() == 1 { "" } else { "s" },
                             fields.len()
@@ -2703,7 +3259,7 @@ fn missing_variants(eid: EnumId, patterns: &[&TypedPattern], enums: &[EnumInfo])
         .iter()
         .enumerate()
         .filter(|(i, _)| !covered.contains(i))
-        .map(|(_, v)| format!("`{}::{}`", info.name, v.name))
+        .map(|(_, v)| format!("`{}.{}`", info.name, v.name))
         .collect()
 }
 
@@ -3048,13 +3604,13 @@ mod tests {
 enum Shape { Circle(Float), Rect(Float, Float), Empty }
 fun area(s: Shape) -> Float {
     match s {
-        Shape::Circle(r) => 3.14 * r * r,
-        Shape::Rect(w, h) => w * h,
-        Shape::Empty => 0.0,
+        Shape.Circle(r) => 3.14 * r * r,
+        Shape.Rect(w, h) => w * h,
+        Shape.Empty => 0.0,
     }
 }
 fun main() {
-    let s = Shape::Circle(2.0);
+    let s = Shape.Circle(2.0);
     println(area(s));
 }
 "#;
@@ -3067,17 +3623,17 @@ fun main() {
         let src = r#"
 enum Color { Red, Green, Blue }
 fun main() {
-    let c = Color::Red;
+    let c = Color.Red;
     let n = match c {
-        Color::Red => 1,
-        Color::Green => 2,
+        Color.Red => 1,
+        Color.Green => 2,
     };
     println(n);
 }
 "#;
         let errors = check_src(src).unwrap_err();
         assert!(errors.iter().any(|e| e.message.contains("non-exhaustive")), "{errors:?}");
-        assert!(errors.iter().any(|e| e.notes.iter().any(|n| n.contains("Color::Blue"))));
+        assert!(errors.iter().any(|e| e.notes.iter().any(|n| n.contains("Color.Blue"))));
     }
 
     #[test]
@@ -3127,11 +3683,11 @@ fun main() {
         let src = r#"
 enum MaybeBool { Some(Bool), None }
 fun main() {
-    let x = MaybeBool::Some(true);
+    let x = MaybeBool.Some(true);
     let n = match x {
-        MaybeBool::Some(true) => 1,
-        MaybeBool::Some(false) => 2,
-        MaybeBool::None => 3,
+        MaybeBool.Some(true) => 1,
+        MaybeBool.Some(false) => 2,
+        MaybeBool.None => 3,
     };
     println(n);
 }
@@ -3144,10 +3700,10 @@ fun main() {
         let src = r#"
 enum MaybeBool { Some(Bool), None }
 fun main() {
-    let x = MaybeBool::Some(true);
+    let x = MaybeBool.Some(true);
     let n = match x {
-        MaybeBool::Some(true) => 1,
-        MaybeBool::None => 2,
+        MaybeBool.Some(true) => 1,
+        MaybeBool.None => 2,
     };
     println(n);
 }
@@ -3165,12 +3721,12 @@ fun main() {
 enum Nat { Succ(Nat), Zero }
 fun to_int(n: Nat) -> Int {
     match n {
-        Nat::Succ(inner) => 1 + to_int(inner),
-        Nat::Zero => 0,
+        Nat.Succ(inner) => 1 + to_int(inner),
+        Nat.Zero => 0,
     }
 }
 fun main() {
-    println(to_int(Nat::Zero));
+    println(to_int(Nat.Zero));
 }
 "#;
         assert!(check_src(src).is_ok());
@@ -3179,11 +3735,11 @@ fun main() {
 enum Nat { Succ(Nat), Zero }
 fun to_int(n: Nat) -> Int {
     match n {
-        Nat::Zero => 0,
+        Nat.Zero => 0,
     }
 }
 fun main() {
-    println(to_int(Nat::Zero));
+    println(to_int(Nat.Zero));
 }
 "#;
         let errors = check_src(missing).unwrap_err();
@@ -3297,14 +3853,14 @@ group config {
     let bad = ();
 }
 fun main() {
-    println(@config::limit);
-    @config::limit = 2;
-    println(@config::missing);
+    println(config.limit);
+    config.limit = 2;
+    println(config.missing);
     {
         group inner { var v = 1; }
     }
-    println(@inner::v);
-    println(@nope::v);
+    println(inner.v);
+    println(nope.v);
 }
 "#;
         let errors = check_src(src).unwrap_err();
@@ -3313,7 +3869,7 @@ fun main() {
             "{errors:?}"
         );
         assert!(
-            errors.iter().any(|e| e.message.contains("immutable group member `@config::limit`")),
+            errors.iter().any(|e| e.message.contains("immutable group member `config.limit`")),
             "{errors:?}"
         );
         assert!(
@@ -3321,11 +3877,11 @@ fun main() {
             "{errors:?}"
         );
         assert!(
-            errors.iter().any(|e| e.message.contains("undefined group `inner`")),
+            errors.iter().any(|e| e.message.contains("undefined variable `inner`")),
             "{errors:?}"
         );
         assert!(
-            errors.iter().any(|e| e.message.contains("undefined group `nope`")),
+            errors.iter().any(|e| e.message.contains("undefined variable `nope`")),
             "{errors:?}"
         );
     }
@@ -3333,13 +3889,13 @@ fun main() {
     #[test]
     fn groups_require_prior_declaration_in_global_initializers() {
         let src = r#"
-group a { let x = @b::y; }
+group a { let x = b.y; }
 group b { let y = 1; }
-fun main() { println(@a::x); }
+fun main() { println(a.x); }
 "#;
         let errors = check_src(src).unwrap_err();
         assert!(
-            errors.iter().any(|e| e.message.contains("undefined group `b`")),
+            errors.iter().any(|e| e.message.contains("undefined variable `b`")),
             "{errors:?}"
         );
     }
@@ -3353,7 +3909,7 @@ group config {
     let x = 1;
     let x = 2;
 }
-fun main() { println(@config::x); }
+fun main() { println(config.x); }
 "#;
         let errors = check_src(src).unwrap_err();
         assert!(
@@ -3374,24 +3930,24 @@ enum Mood { Happy, Sad }
 group base { let step = 2; }
 group state {
     let name = "s";
-    var score: Int = @base::step * 5;
+    var score: Int = base.step * 5;
     var origin = Point { x: 1, y: 2 };
-    var mood = Mood::Happy;
+    var mood = Mood.Happy;
 }
 fun bump() {
-    @state::score = @state::score + 1;
-    @state::origin = Point { x: 3, y: 4 };
-    @state::mood = Mood::Sad;
+    state.score = state.score + 1;
+    state.origin = Point { x: 3, y: 4 };
+    state.mood = Mood.Sad;
 }
 fun main() {
     bump();
-    println(@state::name);
-    println(@state::score);
-    println(@state::origin.x);
-    println(match @state::mood { Mood::Happy => 1, Mood::Sad => 0 });
-    group local { var total = @state::score; }
-    @local::total = @local::total + 1;
-    println(@local::total);
+    println(state.name);
+    println(state.score);
+    println(state.origin.x);
+    println(match state.mood { Mood.Happy => 1, Mood.Sad => 0 });
+    group local { var total = state.score; }
+    local.total = local.total + 1;
+    println(local.total);
 }
 "#;
         assert!(check_src(src).is_ok());
@@ -3404,9 +3960,9 @@ group g { var p = Point { x: 1, y: 2 }; }
 fun main() {
     var p = Point { x: 1, y: 2 };
     p.x = 5;
-    @g::p.x = 7;
+    g.p.x = 7;
     group local { var q = Point { x: 3, y: 4 }; }
-    @local::q.y = 9;
+    local.q.y = 9;
 }
 "#;
         assert!(check_src(good).is_ok());
@@ -3441,7 +3997,7 @@ fun main() {
 struct Point { x: Int, y: Int }
 group g { let p = Point { x: 1, y: 2 }; }
 fun main() {
-    @g::p.x = 7;
+    g.p.x = 7;
 }
 "#;
         let errors = check_src(immutable_group).unwrap_err();

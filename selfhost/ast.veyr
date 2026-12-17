@@ -188,19 +188,29 @@ struct WhileExpr {
     body: Block,
 }
 
+enum InterpPart {
+    InterpLiteral(String),
+    InterpExpr(Expr),
+}
+
+enum ForIter {
+    ForRange(Expr, Expr, Bool),
+    ForList(Expr),
+}
+
 enum ExprKind {
     IntLit(Int),
     FloatLit(Float),
     BoolLit(Bool),
     StringLit(String),
+    InterpLit(List<InterpPart>),
     UnitLit,
     IdentExpr(String),
-    PathExpr(String, String),
-    GroupExpr(Ident, Ident),
     BlockExpr(Block),
     IfExpr(IfExpr),
     MatchExpr(MatchExpr),
     WhileExpr(WhileExpr),
+    ForExpr(Ident, ForIter, Block),
     ReturnExpr(ExprOpt),
     BreakExpr,
     ContinueExpr,

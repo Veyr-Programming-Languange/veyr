@@ -20,9 +20,13 @@ is the operating system/process interface (Linux x86_64 syscalls).
    manifest or lockfile. The build unit is an entry file (`fun main`) plus
    relative `import "path.veyr";` declarations. The published toolchain tree
    likewise contains only the `veyr` binary and the VEYR runtime source.
-4. **Friendly syntax stays in place:** `fun`, `and`/`or`/`not`, struct
-   shorthand, `group` with `@group::member`, and diagnostics with file, line,
-   column, source snippet, and caret.
+4. **Friendly syntax stays in place:** `fun`, primary word operators
+   `and`/`or`/`not` (symbols remain aliases), newline statements with optional
+   semicolons, `for` ranges and lists, method call syntax, string
+   interpolation, named or positional struct construction with shorthand,
+   `group` with `group.member`, and diagnostics with file, line, column,
+   source snippet, and caret. The older `@` and `::` forms are rejected with
+   migration hints.
 
 ## Bootstrap architecture
 
@@ -128,18 +132,23 @@ is the operating system/process interface (Linux x86_64 syscalls).
 
 Implemented: the Phase 1 core language plus structs, enums (including
 recursive/empty enums), pattern matching with guards and exhaustiveness
-checking, groups (`@group::member`), fields and mutable places, manifestless
-imports, `List<T>`, strings/bytes, builtins for I/O/args/formatting, and
-automatic memory management.
+checking, groups (`group.member`), fields and mutable places, manifestless
+imports, `List<T>`, strings/bytes, `for` ranges and list iteration, method
+call syntax, string interpolation, positional struct construction, optional
+semicolons and word-form logic operators, builtins for I/O/args/formatting,
+and automatic memory management.
 
 Still not implemented / known gaps:
 
-- maps, `Option`/`Result` standard types, and `for` loops;
-- generics, traits/methods, closures, arrays/slices beyond `List<T>`, tuples
-  beyond `Unit`, and inference beyond local initializers;
+- maps, `Option`/`Result` standard types, `for` loop step syntax, and reverse
+  ranges;
+- generics beyond `List<T>`, traits, inherent methods declared in types,
+  closures/function values, arrays/slices beyond `List<T>`, tuples beyond
+  `Unit`, and inference beyond local initializers;
 - structural equality for structs/enums;
-- PRD Mark System directives, concurrency/threading, profiler, formatter,
-  LSP, and package tooling;
+- PRD Mark System directives (the old `@` and `::` syntax was removed in favor
+  of dot access), concurrency/threading, profiler, formatter, LSP, and package
+  tooling;
 - `-O`/`--release` is accepted by the CLI but code-generation optimization is
   currently a no-op;
 - the CLI reads the VEYR runtime source at compile time from the install

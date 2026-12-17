@@ -15,7 +15,24 @@ temporary Stage0 bootstrap and compatibility reference.
 
 ## Quick start
 
-### Build the published VEYR toolchain (self-hosted)
+### Install the published toolchain (Linux x86_64)
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/Veyr-Programming-Languange/veyr/main/scripts/install.sh | sh
+veyr version
+```
+
+The installer puts `veyr` in `~/.local/bin` with its runtime source in
+`~/.local/lib/veyr/runtime.veyr`, and adds `~/.local/bin` to your shell setup
+if needed. It downloads the latest published release when one is available;
+if no release is published yet, it builds from source instead (needing
+Rust/Cargo and `cc`).
+
+The VEYR CLI emits static Linux x86_64 executables directly; building user
+programs needs no C compiler, linker, or libc. The CLI finds `runtime.veyr`
+from the installed layout or an explicit `--runtime <path>`.
+
+### Build the published VEYR toolchain from source (self-hosted)
 
 Building the toolchain from source uses Rust/Cargo (tested with 1.99) and a C
 compiler (`cc`, override with `VEYR_CC=/path/to/cc`) only for the bootstrap
@@ -38,10 +55,6 @@ dist/bin/veyr                 # VEYR-written CLI/compiler/assembler (static ELF)
 dist/lib/veyr/runtime.veyr    # VEYR runtime source, discovered automatically
 dist/LICENSE                  # MIT license
 ```
-
-The VEYR CLI emits static Linux x86_64 executables directly; building user
-programs needs no C compiler, linker, or libc. The CLI finds `runtime.veyr`
-from the installed layout or an explicit `--runtime <path>`.
 
 ### Stage0 development quick start
 
@@ -90,30 +103,67 @@ has no `--runtime` option and links via Cranelift/C and `cc`.
 
 ```veyr
 struct Point {
-    x: Float,
-    y: Float,
+    x: Float
+    y: Float
 }
 
 enum Shape {
-    Circle(Point, Float),
-    Rect(Point, Float, Float),
-    Empty,
+    Circle(Point, Float)
+    Rect(Point, Float, Float)
+    Empty
 }
 
 fun area(shape: Shape) -> Float {
     match shape {
-        Shape::Circle(_, radius) => 3.14159 * radius * radius,
-        Shape::Rect(_, width, height) => width * height,
-        Shape::Empty => 0.0,
+        Shape.Circle(_, radius) => 3.14159 * radius * radius
+        Shape.Rect(_, width, height) => width * height
+        Shape.Empty => 0.0
     }
 }
 
 fun main() {
-    let origin = Point { x: 0.0, y: 0.0 };
-    let square = Shape::Rect(origin, 4.0, 5.0);
-    println(area(square));
+    let origin = Point(0.0, 0.0)
+    let square = Shape.Rect(origin, 4.0, 5.0)
+    println("area: {area(square)}")
 }
 ```
+
+Readable surface syntax at a glance:
+
+```veyr
+struct Point {
+    x: Int
+    y: Int
+}
+
+group settings {
+    let label = "squares"
+    var limit = 4
+}
+
+fun main() {
+    let points: List<Point> = list()
+    for i in 0..settings.limit {
+        points.push(Point(i, i * i))
+    }
+    var total = 0
+    for p in points {
+        total = total + p.y
+    }
+    let ok = not (total == 0) and total < 100
+    println("{settings.label}: {total} ok={ok}")
+}
+```
+
+- Statements end at a newline, `;`, or `}`, so semicolons are optional.
+- `and`, `or`, and `not` are the primary logic spellings; `&&`, `||`, and
+  `!` remain aliases.
+- Any function can be called as a method on its first argument:
+  `points.push(...)`, `xs.get(0)`, `s.len()`.
+- Strings interpolate `{expr}` for `Int`, `Float`, `Bool`, and `String`.
+- `for` loops walk integer ranges (`start..end`, `start..=end`) and lists.
+- Struct values use `Point { x: 1, y: 2 }`, shorthand `Point { x, y }`, or
+  positional `Point(1, 2)`.
 
 More complete programs are in [`examples/`](examples).
 
@@ -125,12 +175,16 @@ More complete programs are in [`examples/`](examples).
     return type is written).
   - Parameters are immutable.
 - `struct Name { field: Type, ... }`
-  - Named fields, no shorthand initializers or field shorthand patterns;
-    all fields must be supplied in literals and patterns.
+  - Named fields separated by commas or newlines, with optional trailing
+    comma. Build with named fields `Point { x: 1, y: 2 }`, shorthand
+    `Point { x, y }`, or positional `Point(1, 2)` in declaration order.
+    Struct patterns require every field and support `{ x }` shorthand too.
 - `enum Name { Variant, Variant(Type, ...), ... }`
-  - Variants may have zero or more positional payload fields.
-  - Empty enums are allowed.
-- `import "relative/path.veyr";`
+  - Variants are separated by commas or newlines and may have zero or more
+    positional payload fields. Empty enums are allowed. Access variants with
+    a dot: `Shape.Circle(p, r)` or `Color.Red`. The old `::` spelling is
+    rejected with a migration hint.
+- `import "relative/path.veyr"` (semicolon optional)
   - Loads another source file into the same program. Paths are relative to
     the importing file. There is no manifest, workspace file, or lockfile:
     a project is just an entry file and the files it imports.
@@ -148,64 +202,78 @@ More complete programs are in [`examples/`](examples).
 
 ### Variables and statements
 
-- `let x = expr;` — immutable binding. Local types are inferred from the
-  initializer; an explicit annotation (`let x: Int = ...;`) is optional.
-- `var x = expr;` — mutable binding (only `var` bindings may be assigned).
-- `x = expr;` — assignment to a mutable local. Fields of a struct can be
+- `let x = expr` — immutable binding. Local types are inferred from the
+  initializer; an explicit annotation (`let x: Int = 1`) is optional.
+- `var x = expr` — mutable binding (only `var` bindings may be assigned).
+- `x = expr` — assignment to a mutable local. Fields of a struct can be
   assigned when the root place is mutable: a `var` local or a `var` group
-  member (`p.x = 1;`, `p.inner.x = 1;`, `@g::p.x = 1;`). Fields reached
-  through a `let` binding, a `let` group member, or a temporary are rejected.
-- Expression statements end with `;`. A final expression without `;` is
-  the block's value.
-- Block-like expressions (`if`, `match`, `while`, `{ ... }`) may also be
-  used as statements without a trailing semicolon.
+  member (`p.x = 1`, `p.inner.x = 1`, `g.p.x = 1`). Fields reached through
+  a `let` binding, a `let` group member, or a temporary are rejected.
+- Statements end at a newline, `;`, or the closing `}` of their block;
+  semicolons are optional. A final expression without a trailing `;` is the
+  block's value; `;` turns it into a statement. Long expressions continue
+  across lines when a line ends with an operator or the next line starts with
+  a binary operator or `.`.
+- Block-like expressions (`if`, `match`, `while`, `for`, `{ ... }`) need no
+  trailing separator when used as statements.
+- Two ordinary statements on the same line need `;` between them.
+- Parameters and pattern bindings are immutable like `let`.
+- `for i in start..end { ... }`, `for i in start..=end { ... }`, and
+  `for value in list { ... }` visit ranges and lists. Range bounds are `Int`
+  and evaluated once; the loop variable is a new immutable binding.
+- `return expr`, `break`, and `continue` may omit `;` too.
+- Method calls dispatch to functions or builtins with the receiver prepended:
+  `value.name(args)` means `name(value, args)`. List shortcuts `get`, `set`,
+  and `pop` resolve to `list_get`, `list_set`, and `list_pop` unless a user
+  function with that name exists.
 
 ### Groups
 
 A `group` collects related variables under one name. Members are declared
-with `let` (read-only) or `var` (assignable), and are accessed with the
-group sigil `@` and `::`: `@group_name::member_name`.
+with `let` (read-only) or `var` (assignable), and are accessed with a dot:
+`group_name.member_name`. The older `@` and `::` spellings are rejected with
+a migration hint to use the dot.
 
 ```veyr
 struct Student {
-    berat: Int,
+    berat: Int
 }
 
 enum Status {
-    Active,
-    Graduated,
+    Active
+    Graduated
 }
 
 // Top-level group: global, initialized before main in source order.
 group siswa {
-    let name = "Ada";
-    var berat = 40;
-    var info = Student { berat: 52 };
-    var status = Status::Active;
+    let name = "Ada"
+    var berat = 40
+    var info = Student { berat: 52 }
+    var status = Status.Active
 }
 
 fun reward(points: Int) {
-    @siswa::berat = @siswa::berat + points;
+    siswa.berat = siswa.berat + points
 }
 
 fun main() {
-    reward(5);
-    println(@siswa::name + ": " + to_string(@siswa::berat));
-    println(@siswa::info.berat);
+    reward(5)
+    println("{siswa.name}: {siswa.berat}")
+    println(siswa.info.berat)
 
     // Local group: visible from its declaration to the end of the block.
     group round {
-        var total = @siswa::berat * 2;
-        let label = "round";
+        var total = siswa.berat * 2
+        let label = "round"
     }
-    @round::total = @round::total + 1;
-    println(@round::label + ": " + to_string(@round::total));
+    round.total = round.total + 1
+    println("{round.label}: {round.total}")
 
-    @siswa::status = Status::Graduated;
-    println(match @siswa::status {
-        Status::Active => "active",
-        Status::Graduated => "graduated",
-    });
+    siswa.status = Status.Graduated
+    println(match siswa.status {
+        Status.Active => "active"
+        Status.Graduated => "graduated"
+    })
 }
 ```
 
@@ -219,17 +287,17 @@ fun main() {
   every loop iteration). A local group may shadow an outer group with the same
   name in a nested block.
 - `let` members cannot be assigned; `var` members can be reassigned
-  (`@group::member = expr;`), and fields of struct values held in `var`
-  members can be updated (`@group::member.field = expr;`). Assigning a field
+  (`group.member = expr;`), and fields of struct values held in `var`
+  members can be updated (`group.member.field = expr;`). Assigning a field
   inside a `let` group member is rejected. Groups themselves are not
   first-class values.
 - Member types are inferred from the initializer unless annotated
   (`var count: Int = 0;`). Members may hold any value type, including
-  structs and enums (`var info = Student { ... }; var status = Status::Active;`).
-  Struct fields can be read with `@group::member.field`, and enum members can
+  structs and enums (`var info = Student { ... }; var status = Status.Active;`).
+  Struct fields can be read with `group.member.field`, and enum members can
   be matched. `Unit` members are not supported.
-- The `@` sigil is reserved for group access: `@group::member`. The older
-  `group.member` spelling is not valid.
+- Group access uses the same dot as fields and enum variants:
+  `group.member`. Both `@` and `::` are rejected with hints.
 - Group names must be unique in their scope and may not collide with
   variables, functions, types, builtins, or primitive type names. A group is
   a namespace, not a first-class value: it cannot be passed, returned, or
@@ -241,49 +309,56 @@ fun main() {
 
 - Literals: decimal/hex/binary/octal integers with `_`, floats with
   exponents (`1.5`, `1e3`), strings with escapes
-  (`\n \r \t \\ \" \'`), `true`, `false`, `()`.
+  (`\n \r \t \\ \" \' \{ \}`), `true`, `false`, `()`.
 - Operators, highest to lowest precedence:
-  1. unary `-`, `!`
+  1. unary `-`, `not` (`!`)
   2. `*`, `/`, `%`
   3. `+`, `-`
   4. `<`, `<=`, `>`, `>=`
   5. `==`, `!=`
-  6. `&&` (short-circuit)
-  7. `||` (short-circuit)
+  6. `and` (`&&`, short-circuit)
+  7. `or` (`||`, short-circuit)
 - `+` on `String` concatenates (allocating a new string).
 - `%` is defined for `Int` only. `/` and `%` by zero are runtime traps.
+- String interpolation: `"value: {x}"` formats `Int`, `Float`, `Bool`, and
+  `String` via `to_string` and lowers to `+`/`to_string` with no extra
+  runtime machinery. Literal braces use `{{` / `}}` or `\{` / `\}`.
 - `if cond { ... } else { ... }` is an expression. An `if` without `else`
   must have type `Unit`.
-- `while cond { ... }`, with `break` and `continue`.
+- `while cond { ... }` and `for` loops, with `break` and `continue`.
 - `{ let x = 1; x + 1 }` blocks introduce a new scope. Shadowing is allowed.
 - `return expr` / `return` exits the current function.
-- Calls, field access (`value.field`), struct literals
-  (`Point { x: 1, y: 2 }`), enum variants (`Shape::Circle(p, r)` or
-  `Color::Red`).
+- Calls, method calls (`xs.push(1)`, `p.shifted(4)`), field access
+  (`value.field`), positional struct construction (`Point(1, 2)`), named
+  struct literals (`Point { x: 1, y: 2 }`), enum variants
+  (`Shape.Circle(p, r)` or `Color.Red`).
+- Groups, fields, enum variants, and methods all use one dot `.`.
 
 ### Pattern matching
 
 ```veyr
 match value {
-    Enum::Variant(binding) if guard => result,
-    Struct { field: 0, other } => result,
-    "literal" => result,
-    42 => result,
-    _ => result,
+    Enum.Variant(binding) if guard => result
+    Struct { field: 0, other } => result
+    "literal" => result
+    42 => result
+    _ => result
 }
 ```
 
 - Patterns: wildcard `_`, identifier bindings, integer/float/string/bool
   literals, negative number literals, `()`, enum variant patterns, and
   struct patterns (all fields required, shorthand `{ x }` binds field `x`).
+- Arms may be separated by commas or newlines; the comma after the final arm
+  is optional and block-like arm bodies (`{ ... }`, `if`, `match`, `while`,
+  `for`) need no comma.
 - Arms may have guards (`if expr`); bindings from the pattern are in scope.
 - Matching is checked for exhaustiveness using a pattern-matrix
   usefulness algorithm. Guards do not contribute to exhaustiveness.
   Non-exhaustive matches are compile errors that name missing enum
   variants or bool values when possible.
-- No or-patterns, rest patterns (`..`), or range patterns yet.
-- `match` is an expression; the final `,` after an arm is optional and
-  commas after block-like arm bodies may be omitted.
+- No or-patterns, rest patterns (`..`), or range patterns in patterns yet.
+- Enum patterns and values use `.`, for example `Shape.Circle(r)`.
 
 ### Builtins
 
@@ -310,7 +385,11 @@ match value {
 | `join(list)` | `List<String>` -> `String` | Concatenates all elements into one string |
 | `to_float(value)` | `Int` -> `Float` | Converts an integer to a float |
 
-`len` accepts a `String` or a `List<T>`.
+`len` accepts a `String` or a `List<T>`. Every builtin can also be called
+with method syntax when its first argument is the receiver: `xs.push(1)`,
+`xs.get(0)`, `s.len()`, `n.to_string()`. The short `get` / `set` / `pop`
+method names map to `list_get` / `list_set` / `list_pop` unless a user
+function has that short name.
 
 Builtin names and primitive type names are reserved and cannot be used for
 functions, variables, parameters, or pattern bindings. Function names
@@ -321,41 +400,54 @@ cannot collide with type names.
 ```
 program     := item*
 item        := function | struct | enum | group | import
-import      := "import" string ";"
+import      := "import" string (";" | NEWLINE)
 function    := "fun" ident "(" params? ")" ("->" type)? block
-params      := param ("," param)* ","?
+params      := param (("," | NEWLINE) param)* ("," | NEWLINE)?
 param       := ident ":" type
 type        := ident ("<" type ("," type)* ","? ">")? | "(" ")"
-struct      := "struct" ident "{" (field ("," field)* ","?)? "}"
-enum        := "enum" ident "{" (variant ("," variant)* ","?)? "}"
-variant     := ident ("(" (type ("," type)* ","?)? ")")?
+struct      := "struct" ident "{" (field (("," | NEWLINE) field)* ("," | NEWLINE)?)? "}"
+field       := ident ":" type
+enum        := "enum" ident "{" (variant (("," | NEWLINE) variant)* ("," | NEWLINE)?)? "}"
+variant     := ident ("(" (type (("," | NEWLINE) type)* ("," | NEWLINE)?)? ")")?
 group       := "group" ident "{" member* "}"
-member      := ("let" | "var") ident (":" type)? "=" expr ";"
+member      := ("let" | "var") ident (":" type)? "=" expr stmt_end
 block       := "{" statement* tail? "}"
-statement   := let | var | assignment ";" | group | expr ";"
-             | block_expr
-let         := "let" ident (":" type)? "=" expr ";"
-var         := "var" ident (":" type)? "=" expr ";"
-assignment  := expr "=" expr
+statement   := let | var | group | assignment | expr_stmt | block_expr
+let         := "let" ident (":" type)? "=" expr stmt_end
+var         := "var" ident (":" type)? "=" expr stmt_end
+assignment  := expr "=" expr stmt_end
+expr_stmt   := expr (";" | NEWLINE)
+stmt_end    := ";" | NEWLINE | "}" | EOF
+block_expr  := block | "if" ... | "while" ... | "for" ... | "match" ...
+for         := "for" ident "in" expr ((".." | "..=") expr)? block
 expr        := unary (binop unary)*        (standard precedence)
-unary       := ("-" | "!" | "not") unary | postfix
-postfix     := primary ("(" args? ")" | "." ident)*
-primary     := literal | ident | ident "::" ident
-             | "@" ident "::" ident
+unary       := ("-" | "not" | "!") unary | postfix
+postfix     := primary ("(" args? ")" | "." ident ("(" args? ")")?)*
+primary     := literal | interpolated_string | ident
+             | ident "(" args? ")"        (positional struct or call)
              | ident "{" field_inits "}" | "(" ")"
-             | "(" expr ")" | block | "if" ... | "while" ... | "match" ...
-             | "return" expr? | "break" | "continue"
+             | "(" expr ")" | block | "if" ... | "while" ... | "for" ...
+             | "match" ... | "return" expr? | "break" | "continue"
 match       := "match" expr "{" arm* "}"
-arm         := pattern ("if" expr)? "=>" expr ","?
+arm         := pattern ("if" expr)? "=>" expr ("," | NEWLINE | block_end)?
 pattern     := "_" | ident | literal | "-" number | "()"
-             | ident "::" ident ("(" patterns? ")")?
-             | ident "{" pattern_fields? "}"
+             | ident "." ident ("(" patterns? ")")?
+             | ident "{" (pattern_field (("," | NEWLINE) pattern_field)*)? "}"
+pattern_field := ident (":" pattern)?
+interpolated_string := string with "{" expr "}" parts, "{{"/"}}" literal braces
 ```
 
-`and`, `or`, and `not` are interchangeable with `&&`, `||`, and `!`.
-Functions are always declared with `fun`.
-Struct literals accept field shorthand: `Point { x, y }` means
-`Point { x: x, y: y }`.
+`and`, `or`, and `not` are the primary spellings for `&&`, `||`, and `!`
+(which remain aliases). Statements end at a newline, `;`, or `}`; newlines
+and commas separate fields, variants, parameters, arguments, and match arms
+interchangeably in the places shown. Inside `(...)` or after a binary
+operator a newline continues the expression; a line starting with a binary
+operator or `.` also continues it. Functions are always declared with `fun`.
+
+Struct values accept named fields with field shorthand (`Point { x, y }` is
+`Point { x: x, y: y }`), or positional construction (`Point(1, 2)`) in field
+order. Groups, fields, enum variants, and methods all use `.`; the old `@`
+and `::` syntax is rejected with a migration hint.
 
 Comments are `// line` and nested `/* block */`.
 
@@ -365,20 +457,27 @@ Implemented (Phase 1 + part of Phase 2):
 
 - Lexer, recursive-descent/Pratt parser, AST, typed HIR.
 - Primitive types, variables, functions, recursion, `if`/`else`, `while`,
-  `break`/`continue`/`return`.
-- Named groups (`group name { let x = ...; var y = ...; }`) with global
+  `for` ranges and lists, `break`/`continue`/`return`.
+- Readable surface syntax: statements end at newlines with optional
+  semicolons; `and`/`or`/`not` are primary with `&&`/`||`/`!` as aliases;
+  strings interpolate `{expr}` for `Int`, `Float`, `Bool`, and `String`;
+  method call syntax `value.fn(args)` dispatches to `fn(value, args)`; list
+  shortcuts `get`/`set`/`pop` map to `list_get`/`list_set`/`list_pop` unless
+  a user function uses that short name.
+- Named groups (`group name { let x = ...; var y = ... }`) with global
   scope (initialized before `main`) and local lexical scope; members are
-  accessed through `@name::member` and `var` members can be reassigned.
+  accessed through `name.member` and `var` members can be reassigned.
   Members may hold struct or enum values, and struct fields can be read with
-  `@name::member.field`.
-  Readable word operators `and`/`or`/`not` and struct literal field shorthand
-  are supported alongside the symbolic forms. Functions are declared with
-  `fun`.
-- Structs, enums (including recursive and empty enums), tuple-like payloads.
+  `name.member.field`. The old `@` and `::` forms are rejected with migration
+  hints.
+- Structs, enums (including recursive and empty enums), tuple-like payloads;
+  named struct literals with field shorthand (`Point { x, y }`) and
+  positional construction (`Point(1, 2)`).
 - Pattern matching with bindings, literals, guards, and exhaustiveness
-  checking.
+  checking; arms separate with commas or newlines.
 - Diagnostic hints for common Rust habits (`let mut` suggests `var`;
-  missing semicolons explain the rule).
+  same-line statements without `;` explain newline or `;` termination;
+  `@`/`::` point to dot syntax).
 - Native code generation: the VEYR-written x86_64 backend emits GNU Intel
   assembly and the VEYR assembler writes a static ELF directly; the Stage0
   bootstrap uses Cranelift.
@@ -386,7 +485,8 @@ Implemented (Phase 1 + part of Phase 2):
   the importing file, loads each file once (dependencies first), and rejects
   cycles. Diagnostics point at the file and line that caused them.
 - Growable `List<T>` values with `list`, `push`, `list_get`, `list_set`,
-  `list_pop`, `join`, and `len`.
+  `list_pop`, `join`, and `len`, plus method-call forms and `for value in
+  list` loops.
 - Automatic memory management: both runtimes use a conservative mark-sweep
   tracing collector, so heap values (strings, structs, enums, lists, file
   contents) are reclaimed without user annotations and reference cycles are
@@ -413,16 +513,18 @@ Not implemented / deviations from the PRD:
   scheme remains a possible future runtime improvement.
 - **Optimization:** `-O`/`--release` is accepted by both CLIs, but the VEYR
   backend currently performs no optimization pass.
-- **Generics, traits/methods, closures, arrays/slices (beyond `List<T>`),
-  tuples (beyond `Unit`), type inference beyond local initializers, maps,
-  Option/Result standard types, `for` loops:** not implemented.
+- **Generics (beyond `List<T>`), traits, inherent methods declared in types,
+  closures/function values, arrays/slices, tuples (beyond `Unit`), type
+  inference beyond local initializers, maps, Option/Result standard types,
+  `for` step syntax and reverse ranges:** not implemented. Method call syntax
+  itself works for ordinary functions.
 - **Mark System (`@`), compiler directives (`#`), concurrency/threading,
-  profiler, formatting/LSP/package tooling:** not implemented. `@` is used
-  for group member access (`@group::member`), not the PRD's Mark System;
-  `#` is a lexical error.
+  profiler, formatting/LSP/package tooling:** not implemented. `@` and `::`
+  are not valid VEYR syntax and are rejected with hints to use `.`; `#` is a
+  lexical error.
 - **Mutation:** whole-variable reassignment (`var`), reassignment of `var`
-  group members (`@group::member = ...`), and struct field assignment through
-  mutable places (`p.x = ...`, `p.inner.x = ...`, `@g::p.x = ...`) are
+  group members (`group.member = ...`), and struct field assignment through
+  mutable places (`p.x = ...`, `p.inner.x = ...`, `g.p.x = ...`) are
   supported. Fields reached through `let` bindings, `let` group members, or
   temporaries are rejected. Groups themselves are not first-class values.
 - **Group initialization:** global groups initialize top-to-bottom before
@@ -435,10 +537,10 @@ Not implemented / deviations from the PRD:
   arithmetic wraps except division traps; `INT64_MIN / -1` and division by
   zero are not clean language-level panics.
 - **Target:** 64-bit hosts only; developed and tested on Linux x86_64.
-- **Strings:** UTF-8 text, but `len` counts bytes and there is no string
-  indexing or interpolation; use `byte_at`, `slice`, and `byte_to_string`.
-  NUL bytes in literals are rejected, and `read_file` rejects files containing
-  NUL bytes.
+- **Strings:** UTF-8 text; `len` counts bytes and there is no string indexing
+  syntax. Use `byte_at`, `slice`, `byte_to_string`, and `{expr}`
+  interpolation for `Int`, `Float`, `Bool`, and `String` values. NUL bytes in
+  literals are rejected, and `read_file` rejects files containing NUL bytes.
 - **Unit:** `Unit` parameters are rejected. `Unit`-typed values carry no
   runtime representation.
 
@@ -544,7 +646,7 @@ Runtime representation details:
 
 `cargo test` runs:
 
-- 37 unit tests for the lexer, parser, diagnostics, and semantic analysis;
+- 39 unit tests for the lexer, parser, diagnostics, and semantic analysis;
 - 50 end-to-end CLI tests covering Stage0 compilation/runtime behavior and
   the VEYR self-hosted frontend/backend/runtime/assembler/CLI, including
   examples parity, manifestless imports, diagnostics, automatic GC and cycle

@@ -1,6 +1,6 @@
 // Groups collect related variables into one named scope.
 // At the top level a group is global; inside a block it is local.
-// Access members with `@group::member`.
+// Access members with `group.member`.
 
 struct Student {
     berat: Int,
@@ -18,37 +18,37 @@ group settings {
 
 group siswa {
     let name = "Ada";
-    var berat = 10 + @settings::step;
+    var berat = 10 + settings.step;
     var info = Student { berat: 42 };
-    var status = Status::Active;
+    var status = Status.Active;
 }
 
 fun reward(points: Int) {
-    @siswa::berat = @siswa::berat + points * @settings::step;
-    @siswa::info = Student { berat: @siswa::berat };
+    siswa.berat = siswa.berat + points * settings.step;
+    siswa.info = Student { berat: siswa.berat };
 }
 
 fun main() {
-    println(@siswa::name);
-    println(@siswa::berat);
-    println(@siswa::info.berat);
+    println(siswa.name);
+    println(siswa.berat);
+    println(siswa.info.berat);
     reward(5);
-    println(@siswa::berat);
-    println(@siswa::info.berat);
-    @siswa::status = Status::Graduated;
-    println(match @siswa::status {
-        Status::Active => "active",
-        Status::Graduated => "graduated",
+    println(siswa.berat);
+    println(siswa.info.berat);
+    siswa.status = Status.Graduated;
+    println(match siswa.status {
+        Status.Active => "active",
+        Status.Graduated => "graduated",
     });
 
     let bonus = 7;
     group round {
-        var total = @siswa::berat + bonus;
+        var total = siswa.berat + bonus;
         let label = "round";
     }
-    @round::total = @round::total + 1;
-    println(@round::label + ": " + to_string(@round::total));
+    round.total = round.total + 1;
+    println(round.label + ": " + to_string(round.total));
 
-    @settings::enabled = false;
-    println(@settings::enabled);
+    settings.enabled = false;
+    println(settings.enabled);
 }

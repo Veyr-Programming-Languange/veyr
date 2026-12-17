@@ -30,7 +30,7 @@ struct Local {
     ty: Type,
     mutable: Bool,
     depth: Int,
-    // Stable HIR local id (index into @sema::hir_locals).
+    // Stable HIR local id (index into sema.hir_locals).
     id: Int,
 }
 
@@ -68,7 +68,7 @@ group sema {
     var enums: List<HirEnumInfo> = list();
     var funcs: List<FnSig> = list();
     var depth: Int = 0;
-    var ret: Type = Type::UnitType;
+    var ret: Type = Type.UnitType;
     var loop_depth: Int = 0;
     // HIR construction state.
     var hir_groups: List<HirGroupInfo> = list();
@@ -130,34 +130,34 @@ fun int_in(items: List<Int>, value: Int) -> Bool {
 // --- Diagnostics -----------------------------------------------------------
 
 fun error_at(message: String, at: Int) {
-    push(@sema::errors, message + " at byte " + to_string(at));
+    push(sema.errors, message + " at byte " + to_string(at));
 }
 
 // --- Scopes ----------------------------------------------------------------
 
 fun enter_scope() {
-    push(@sema::local_marks, len(@sema::locals));
-    push(@sema::group_marks, len(@sema::groups));
-    @sema::depth = @sema::depth + 1;
+    push(sema.local_marks, len(sema.locals));
+    push(sema.group_marks, len(sema.groups));
+    sema.depth = sema.depth + 1;
 }
 
 fun exit_scope() {
-    let local_mark = list_pop(@sema::local_marks);
-    while len(@sema::locals) > local_mark {
-        let dropped = list_pop(@sema::locals);
+    let local_mark = list_pop(sema.local_marks);
+    while len(sema.locals) > local_mark {
+        let dropped = list_pop(sema.locals);
     }
-    let group_mark = list_pop(@sema::group_marks);
-    while len(@sema::groups) > group_mark {
-        let dropped = list_pop(@sema::groups);
+    let group_mark = list_pop(sema.group_marks);
+    while len(sema.groups) > group_mark {
+        let dropped = list_pop(sema.groups);
     }
-    @sema::depth = @sema::depth - 1;
+    sema.depth = sema.depth - 1;
 }
 
 // Most recently declared local with this name, or -1.
 fun lookup_local(name: String) -> Int {
-    var i = len(@sema::locals) - 1;
+    var i = len(sema.locals) - 1;
     while i >= 0 {
-        if list_get(@sema::locals, i).name == name {
+        if list_get(sema.locals, i).name == name {
             return i;
         }
         i = i - 1;
@@ -167,10 +167,10 @@ fun lookup_local(name: String) -> Int {
 
 // A local declared in the current (innermost) scope, or -1.
 fun local_in_scope(name: String) -> Int {
-    var i = len(@sema::locals) - 1;
+    var i = len(sema.locals) - 1;
     while i >= 0 {
-        let local = list_get(@sema::locals, i);
-        if local.depth != @sema::depth {
+        let local = list_get(sema.locals, i);
+        if local.depth != sema.depth {
             return -1;
         }
         if local.name == name {
@@ -182,11 +182,11 @@ fun local_in_scope(name: String) -> Int {
 }
 
 fun local_type(index: Int) -> Type {
-    list_get(@sema::locals, index).ty
+    list_get(sema.locals, index).ty
 }
 
 fun local_mutable(index: Int) -> Bool {
-    list_get(@sema::locals, index).mutable
+    list_get(sema.locals, index).mutable
 }
 
 // Returns the stable HIR local id. Every declaration keeps its own id even
@@ -198,17 +198,17 @@ fun add_local(name: String, ty: Type, mutable: Bool, at: Int) -> Int {
     if is_builtin_name(name) {
         error_at("`" + name + "` is reserved for a builtin and cannot be used as a variable name", at);
     }
-    let id = len(@sema::hir_locals);
-    push(@sema::hir_locals, HirLocalInfo {
+    let id = len(sema.hir_locals);
+    push(sema.hir_locals, HirLocalInfo {
         name: name,
         ty: ty,
         mutable: mutable,
     });
-    push(@sema::locals, Local {
+    push(sema.locals, Local {
         name: name,
         ty: ty,
         mutable: mutable,
-        depth: @sema::depth,
+        depth: sema.depth,
         id: id,
     });
     id
@@ -223,12 +223,24 @@ fun declare_local(name: String, ty: Type, mutable: Bool, at: Int) -> Int {
     add_local(name, ty, mutable, at)
 }
 
+// Internal lowering bindings bypass group/builtin checks and enter no source
+// scope; callers refer to them only through the returned HIR local id.
+fun add_hidden_local(name: String, ty: Type, mutable: Bool) -> Int {
+    let id = len(sema.hir_locals);
+    push(sema.hir_locals, HirLocalInfo {
+        name: name,
+        ty: ty,
+        mutable: mutable,
+    });
+    id
+}
+
 // --- Table lookup ----------------------------------------------------------
 
 fun find_struct(name: String) -> Int {
     var i = 0;
-    while i < len(@sema::structs) {
-        if list_get(@sema::structs, i).name == name {
+    while i < len(sema.structs) {
+        if list_get(sema.structs, i).name == name {
             return i;
         }
         i = i + 1;
@@ -238,8 +250,8 @@ fun find_struct(name: String) -> Int {
 
 fun find_enum(name: String) -> Int {
     var i = 0;
-    while i < len(@sema::enums) {
-        if list_get(@sema::enums, i).name == name {
+    while i < len(sema.enums) {
+        if list_get(sema.enums, i).name == name {
             return i;
         }
         i = i + 1;
@@ -249,8 +261,8 @@ fun find_enum(name: String) -> Int {
 
 fun find_func(name: String) -> Int {
     var i = 0;
-    while i < len(@sema::funcs) {
-        if list_get(@sema::funcs, i).name == name {
+    while i < len(sema.funcs) {
+        if list_get(sema.funcs, i).name == name {
             return i;
         }
         i = i + 1;
@@ -260,9 +272,9 @@ fun find_func(name: String) -> Int {
 
 // Most recently declared group with this name, or -1.
 fun find_group(name: String) -> Int {
-    var i = len(@sema::groups) - 1;
+    var i = len(sema.groups) - 1;
     while i >= 0 {
-        if list_get(@sema::groups, i).name == name {
+        if list_get(sema.groups, i).name == name {
             return i;
         }
         i = i - 1;
@@ -271,10 +283,10 @@ fun find_group(name: String) -> Int {
 }
 
 fun find_group_in_scope(name: String) -> Int {
-    var i = len(@sema::groups) - 1;
+    var i = len(sema.groups) - 1;
     while i >= 0 {
-        let entry = list_get(@sema::groups, i);
-        if entry.depth != @sema::depth {
+        let entry = list_get(sema.groups, i);
+        if entry.depth != sema.depth {
             return -1;
         }
         if entry.name == name {
@@ -322,60 +334,60 @@ fun find_variant(variants: List<HirVariantInfo>, name: String) -> Int {
 
 fun resolve_type(tr: TypeRef) -> Type {
     if tr.name == "Int" {
-        return Type::IntType;
+        return Type.IntType;
     }
     if tr.name == "Float" {
-        return Type::FloatType;
+        return Type.FloatType;
     }
     if tr.name == "Bool" {
-        return Type::BoolType;
+        return Type.BoolType;
     }
     if tr.name == "String" {
-        return Type::StringType;
+        return Type.StringType;
     }
     if tr.name == "Unit" {
-        return Type::UnitType;
+        return Type.UnitType;
     }
     if tr.name == "List" {
         if len(tr.args) != 1 {
             error_at("type `List` expects 1 type argument, found " + to_string(len(tr.args)), tr.start);
-            return Type::ErrorType;
+            return Type.ErrorType;
         }
         let inner = resolve_type(list_get(tr.args, 0));
         if is_unit_type(inner) {
             error_at("`List<Unit>` is not supported; lists hold values with a runtime representation", tr.start);
-            return Type::ErrorType;
+            return Type.ErrorType;
         }
-        return Type::ListType(inner);
+        return Type.ListType(inner);
     }
     if find_struct(tr.name) >= 0 {
-        return Type::StructType(tr.name);
+        return Type.StructType(tr.name);
     }
     if find_enum(tr.name) >= 0 {
-        return Type::EnumType(tr.name);
+        return Type.EnumType(tr.name);
     }
     error_at("unknown type `" + tr.name + "`", tr.start);
-    Type::ErrorType
+    Type.ErrorType
 }
 
 fun resolve_opt_type(to: TypeOpt) -> TyOpt {
     match to {
-        TypeOpt::NoType => TyOpt::NoTy,
-        TypeOpt::SomeType(tr) => TyOpt::SomeTy(resolve_type(tr)),
+        TypeOpt.NoType => TyOpt.NoTy,
+        TypeOpt.SomeType(tr) => TyOpt.SomeTy(resolve_type(tr)),
     }
 }
 
 fun expect_of(to: TyOpt) -> TypeExpect {
     match to {
-        TyOpt::NoTy => TypeExpect::NoExpect,
-        TyOpt::SomeTy(t) => TypeExpect::Expect(t),
+        TyOpt.NoTy => TypeExpect.NoExpect,
+        TyOpt.SomeTy(t) => TypeExpect.Expect(t),
     }
 }
 
 fun type_of_opt(to: TyOpt, fallback: Type) -> Type {
     match to {
-        TyOpt::NoTy => fallback,
-        TyOpt::SomeTy(t) => t,
+        TyOpt.NoTy => fallback,
+        TyOpt.SomeTy(t) => t,
     }
 }
 
@@ -383,7 +395,7 @@ fun type_of_opt(to: TyOpt, fallback: Type) -> Type {
 
 fun unify(actual: Type, expected: Type, at: Int) -> Type {
     if is_error_type(actual) or is_error_type(expected) {
-        return Type::ErrorType;
+        return Type.ErrorType;
     }
     if is_never_type(actual) {
         return expected;
@@ -395,7 +407,7 @@ fun unify(actual: Type, expected: Type, at: Int) -> Type {
         return actual;
     }
     error_at("type mismatch: expected `" + type_name(expected) + "`, found `" + type_name(actual) + "`", at);
-    Type::ErrorType
+    Type.ErrorType
 }
 
 // --- Registration passes ---------------------------------------------------
@@ -405,24 +417,24 @@ fun register_types(items: List<Item>) {
     while i < len(items) {
         let item = list_get(items, i);
         match item.kind {
-            ItemKind::StructItem(sd) => {
+            ItemKind.StructItem(sd) => {
                 let name = sd.name.name;
                 if is_primitive_type_name(name) {
                     error_at("type name `" + name + "` is reserved for a builtin type", sd.name.start);
                 } else if find_struct(name) >= 0 or find_enum(name) >= 0 {
                     error_at("duplicate type definition `" + name + "`", sd.name.start);
                 } else {
-                    push(@sema::structs, HirStructInfo { name: name, fields: list() });
+                    push(sema.structs, HirStructInfo { name: name, fields: list() });
                 }
             }
-            ItemKind::EnumItem(ed) => {
+            ItemKind.EnumItem(ed) => {
                 let name = ed.name.name;
                 if is_primitive_type_name(name) {
                     error_at("type name `" + name + "` is reserved for a builtin type", ed.name.start);
                 } else if find_struct(name) >= 0 or find_enum(name) >= 0 {
                     error_at("duplicate type definition `" + name + "`", ed.name.start);
                 } else {
-                    push(@sema::enums, HirEnumInfo { name: name, variants: list() });
+                    push(sema.enums, HirEnumInfo { name: name, variants: list() });
                 }
             }
             _ => {}
@@ -437,7 +449,7 @@ fun resolve_type_bodies(items: List<Item>) {
     while i < len(items) {
         let item = list_get(items, i);
         match item.kind {
-            ItemKind::StructItem(sd) => {
+            ItemKind.StructItem(sd) => {
                 let name = sd.name.name;
                 if not string_in(done, name) and find_struct(name) >= 0 {
                     push(done, name);
@@ -454,10 +466,10 @@ fun resolve_type_bodies(items: List<Item>) {
                         }
                         j = j + 1;
                     }
-                    list_set(@sema::structs, find_struct(name), HirStructInfo { name: name, fields: fields });
+                    list_set(sema.structs, find_struct(name), HirStructInfo { name: name, fields: fields });
                 }
             }
-            ItemKind::EnumItem(ed) => {
+            ItemKind.EnumItem(ed) => {
                 let name = ed.name.name;
                 if not string_in(done, name) and find_enum(name) >= 0 {
                     push(done, name);
@@ -480,7 +492,7 @@ fun resolve_type_bodies(items: List<Item>) {
                         }
                         j = j + 1;
                     }
-                    list_set(@sema::enums, find_enum(name), HirEnumInfo { name: name, variants: variants });
+                    list_set(sema.enums, find_enum(name), HirEnumInfo { name: name, variants: variants });
                 }
             }
             _ => {}
@@ -494,7 +506,7 @@ fun register_functions(items: List<Item>) {
     while i < len(items) {
         let item = list_get(items, i);
         match item.kind {
-            ItemKind::FunctionItem(f) => {
+            ItemKind.FunctionItem(f) => {
                 let name = f.name.name;
                 if is_builtin_name(name) {
                     error_at("function name `" + name + "` is reserved for a builtin", f.name.start);
@@ -521,10 +533,10 @@ fun register_functions(items: List<Item>) {
                         p = p + 1;
                     }
                     let ret = match f.ret {
-                        TypeOpt::NoType => Type::UnitType,
-                        TypeOpt::SomeType(tr) => resolve_type(tr),
+                        TypeOpt.NoType => Type.UnitType,
+                        TypeOpt.SomeType(tr) => resolve_type(tr),
                     };
-                    push(@sema::funcs, FnSig {
+                    push(sema.funcs, FnSig {
                         name: name,
                         params: params,
                         ret: ret,
@@ -541,14 +553,14 @@ fun register_functions(items: List<Item>) {
 // --- Groups ----------------------------------------------------------------
 
 fun error_hir_expr(at: Int) -> HirExpr {
-    HirExpr { kind: HirExprKind::HError, ty: Type::ErrorType, at: at }
+    HirExpr { kind: HirExprKind.HError, ty: Type.ErrorType, at: at }
 }
 
 fun group_access_of(entry: GroupEntry, field: Int) -> GroupAccess {
     let kind = if entry.is_global {
-        GroupAccessKind::GlobalGroup(entry.id)
+        GroupAccessKind.GlobalGroup(entry.id)
     } else {
-        GroupAccessKind::LocalGroup(entry.id)
+        GroupAccessKind.LocalGroup(entry.id)
     };
     GroupAccess { kind: kind, field: field }
 }
@@ -575,7 +587,7 @@ fun check_group_decl(gd: GroupDef, is_global: Bool) -> HirStmt {
     while i < len(gd.fields) {
         let fd = list_get(gd.fields, i);
         if string_in(seen, fd.name.name) {
-            let ignored = check_expr(fd.init, TypeExpect::NoExpect);
+            let ignored = check_expr(fd.init, TypeExpect.NoExpect);
             error_at("duplicate member `" + fd.name.name + "` in group `" + gname + "`", fd.name.start);
         } else {
             push(seen, fd.name.name);
@@ -584,13 +596,13 @@ fun check_group_decl(gd: GroupDef, is_global: Bool) -> HirStmt {
             let init_ty = init_hir.ty;
             var member_ty = type_of_opt(annot, init_ty);
             match annot {
-                TyOpt::NoTy => {
+                TyOpt.NoTy => {
                     if is_never_type(member_ty) {
                         error_at("cannot infer type of group member `" + fd.name.name + "` because its initializer diverges; add a type annotation", fd.name.start);
-                        member_ty = Type::ErrorType;
+                        member_ty = Type.ErrorType;
                     }
                 }
-                TyOpt::SomeTy(_) => {}
+                TyOpt.SomeTy(_) => {}
             }
             if is_unit_type(member_ty) {
                 error_at("group member `" + fd.name.name + "` cannot have type `Unit`", fd.name.start);
@@ -607,26 +619,26 @@ fun check_group_decl(gd: GroupDef, is_global: Bool) -> HirStmt {
     let group_info = HirGroupInfo { name: gname, fields: members };
     var id = -1;
     if is_global {
-        id = len(@sema::hir_groups);
-        push(@sema::hir_groups, group_info);
+        id = len(sema.hir_groups);
+        push(sema.hir_groups, group_info);
     } else {
-        id = len(@sema::hir_local_groups);
-        push(@sema::hir_local_groups, group_info);
+        id = len(sema.hir_local_groups);
+        push(sema.hir_local_groups, group_info);
     }
     let kind = if is_global {
-        GroupAccessKind::GlobalGroup(id)
+        GroupAccessKind.GlobalGroup(id)
     } else {
-        GroupAccessKind::LocalGroup(id)
+        GroupAccessKind.LocalGroup(id)
     };
     let access = GroupAccess { kind: kind, field: 0 };
-    let stmt = HirStmt { kind: HirStmtKind::HGroupInit(access, inits), at: gd.name.start };
+    let stmt = HirStmt { kind: HirStmtKind.HGroupInit(access, inits), at: gd.name.start };
     if is_global {
-        push(@sema::hir_init_stmts, stmt);
+        push(sema.hir_init_stmts, stmt);
     }
-    push(@sema::groups, GroupEntry {
+    push(sema.groups, GroupEntry {
         name: gname,
         members: members,
-        depth: @sema::depth,
+        depth: sema.depth,
         id: id,
         is_global: is_global,
     });
@@ -638,7 +650,7 @@ fun check_global_groups(items: List<Item>) {
     while i < len(items) {
         let item = list_get(items, i);
         match item.kind {
-            ItemKind::GroupItem(gd) => {
+            ItemKind.GroupItem(gd) => {
                 let ignored = check_group_decl(gd, true);
             }
             _ => {}
@@ -650,13 +662,13 @@ fun check_global_groups(items: List<Item>) {
 // --- Function bodies -------------------------------------------------------
 
 fun check_function(f: Function, sig_index: Int) {
-    let sig = list_get(@sema::funcs, sig_index);
-    @sema::ret = sig.ret;
-    @sema::loop_depth = 0;
-    @sema::depth = 0;
-    @sema::hir_locals = list();
-    @sema::hir_local_groups = list();
-    let group_mark = len(@sema::groups);
+    let sig = list_get(sema.funcs, sig_index);
+    sema.ret = sig.ret;
+    sema.loop_depth = 0;
+    sema.depth = 0;
+    sema.hir_locals = list();
+    sema.hir_local_groups = list();
+    let group_mark = len(sema.groups);
     var param_ids: List<Int> = list();
     var p = 0;
     while p < len(f.params) {
@@ -665,24 +677,24 @@ fun check_function(f: Function, sig_index: Int) {
         push(param_ids, param_id);
         p = p + 1;
     }
-    let body = check_block(f.body, TypeExpect::Expect(sig.ret));
+    let body = check_block(f.body, TypeExpect.Expect(sig.ret));
     let hir_func = HirFunction {
         name: f.name.name,
         params: param_ids,
         ret: sig.ret,
-        locals: @sema::hir_locals,
-        local_groups: @sema::hir_local_groups,
+        locals: sema.hir_locals,
+        local_groups: sema.hir_local_groups,
         body: body,
         at: f.name.start,
     };
-    push(@sema::hir_functions, hir_func);
-    @sema::depth = 0;
-    @sema::locals = list();
-    @sema::local_marks = list();
-    while len(@sema::groups) > group_mark {
-        let dropped = list_pop(@sema::groups);
+    push(sema.hir_functions, hir_func);
+    sema.depth = 0;
+    sema.locals = list();
+    sema.local_marks = list();
+    while len(sema.groups) > group_mark {
+        let dropped = list_pop(sema.groups);
     }
-    @sema::group_marks = list();
+    sema.group_marks = list();
 }
 
 fun check_function_bodies(items: List<Item>) {
@@ -691,7 +703,7 @@ fun check_function_bodies(items: List<Item>) {
     while i < len(items) {
         let item = list_get(items, i);
         match item.kind {
-            ItemKind::FunctionItem(f) => {
+            ItemKind.FunctionItem(f) => {
                 if not string_in(done, f.name.name) {
                     let sig_index = find_func(f.name.name);
                     if sig_index >= 0 {
@@ -709,7 +721,7 @@ fun check_function_bodies(items: List<Item>) {
 fun validate_main() {
     let index = find_func("main");
     if index >= 0 {
-        let sig = list_get(@sema::funcs, index);
+        let sig = list_get(sema.funcs, index);
         if len(sig.params) > 0 {
             error_at("`main` must not take parameters (found " + to_string(len(sig.params)) + ")", sig.at);
         }
@@ -723,12 +735,12 @@ fun validate_main() {
 
 fun hir_stmt_type(stmt: HirStmt) -> Type {
     match stmt.kind {
-        HirStmtKind::HLet(_, init) => init.ty,
-        HirStmtKind::HAssign(_, value) => value.ty,
-        HirStmtKind::HGroupInit(_, _) => Type::UnitType,
-        HirStmtKind::HGroupAssign(_, value) => value.ty,
-        HirStmtKind::HFieldAssign(_, _, value) => value.ty,
-        HirStmtKind::HExpr(expr) => expr.ty,
+        HirStmtKind.HLet(_, init) => init.ty,
+        HirStmtKind.HAssign(_, value) => value.ty,
+        HirStmtKind.HGroupInit(_, _) => Type.UnitType,
+        HirStmtKind.HGroupAssign(_, value) => value.ty,
+        HirStmtKind.HFieldAssign(_, _, value) => value.ty,
+        HirStmtKind.HExpr(expr) => expr.ty,
     }
 }
 
@@ -745,60 +757,60 @@ fun check_block(block: Block, expected: TypeExpect) -> HirExpr {
         push(stmts, stmt);
         i = i + 1;
     }
-    var ty = Type::UnitType;
-    var tail = HirExprOpt::NoHirExpr;
+    var ty = Type.UnitType;
+    var tail = HirExprOpt.NoHirExpr;
     if diverged {
         // Statements after a diverging statement are unreachable; still check
         // the tail for diagnostics but keep the block's type `Never`.
         match block.tail {
-            ExprOpt::SomeExpr(tail_expr) => {
-                let tail_hir = check_expr(tail_expr, TypeExpect::NoExpect);
-                tail = HirExprOpt::SomeHirExpr(tail_hir);
+            ExprOpt.SomeExpr(tail_expr) => {
+                let tail_hir = check_expr(tail_expr, TypeExpect.NoExpect);
+                tail = HirExprOpt.SomeHirExpr(tail_hir);
             }
-            ExprOpt::NoExpr => {}
+            ExprOpt.NoExpr => {}
         }
-        ty = Type::NeverType;
+        ty = Type.NeverType;
     } else {
         match block.tail {
-            ExprOpt::SomeExpr(tail_expr) => {
+            ExprOpt.SomeExpr(tail_expr) => {
                 let tail_hir = check_expr(tail_expr, expected);
                 ty = tail_hir.ty;
-                tail = HirExprOpt::SomeHirExpr(tail_hir);
+                tail = HirExprOpt.SomeHirExpr(tail_hir);
             }
-            ExprOpt::NoExpr => {
-                ty = Type::UnitType;
+            ExprOpt.NoExpr => {
+                ty = Type.UnitType;
             }
         }
     }
     exit_scope();
     let final_ty = match expected {
-        TypeExpect::NoExpect => ty,
-        TypeExpect::Expect(want) => unify(ty, want, block.start),
+        TypeExpect.NoExpect => ty,
+        TypeExpect.Expect(want) => unify(ty, want, block.start),
     };
-    HirExpr { kind: HirExprKind::HBlock(stmts, tail), ty: final_ty, at: block.start }
+    HirExpr { kind: HirExprKind.HBlock(stmts, tail), ty: final_ty, at: block.start }
 }
 
 fun check_stmt(stmt: Stmt) -> HirStmt {
     match stmt.kind {
-        StmtKind::LetStmt(mutable, name, ty_opt, init) => {
+        StmtKind.LetStmt(mutable, name, ty_opt, init) => {
             let annot = resolve_opt_type(ty_opt);
             let init_hir = check_expr(init, expect_of(annot));
             let local_ty = type_of_opt(annot, init_hir.ty);
             let id = declare_local(name.name, local_ty, mutable, name.start);
-            HirStmt { kind: HirStmtKind::HLet(id, init_hir), at: stmt.start }
+            HirStmt { kind: HirStmtKind.HLet(id, init_hir), at: stmt.start }
         }
-        StmtKind::AssignStmt(target, value) => check_assign(target, value, stmt.start),
-        StmtKind::GroupStmt(gd) => check_group_decl(gd, false),
-        StmtKind::ExprStmt(expr) => {
-            let value = check_expr(expr, TypeExpect::NoExpect);
-            HirStmt { kind: HirStmtKind::HExpr(value), at: stmt.start }
+        StmtKind.AssignStmt(target, value) => check_assign(target, value, stmt.start),
+        StmtKind.GroupStmt(gd) => check_group_decl(gd, false),
+        StmtKind.ExprStmt(expr) => {
+            let value = check_expr(expr, TypeExpect.NoExpect);
+            HirStmt { kind: HirStmtKind.HExpr(value), at: stmt.start }
         }
     }
 }
 
 fun place_root_mutable(expr: Expr) -> Bool {
     match expr.kind {
-        ExprKind::IdentExpr(name) => {
+        ExprKind.IdentExpr(name) => {
             let index = lookup_local(name);
             if index < 0 {
                 false
@@ -806,112 +818,119 @@ fun place_root_mutable(expr: Expr) -> Bool {
                 local_mutable(index)
             }
         }
-        ExprKind::GroupExpr(grp, member) => {
-            let gindex = find_group(grp.name);
-            if gindex < 0 {
-                false
-            } else {
-                let members = list_get(@sema::groups, gindex).members;
-                let mindex = find_member(members, member.name);
-                if mindex < 0 {
-                    false
-                } else {
-                    list_get(members, mindex).mutable
+        ExprKind.FieldExpr(base, field) => {
+            match base.kind {
+                ExprKind.IdentExpr(gname) => {
+                    if lookup_local(gname) < 0 {
+                        let gindex = find_group(gname);
+                        if gindex >= 0 {
+                            let members = list_get(sema.groups, gindex).members;
+                            let mindex = find_member(members, field.name);
+                            if mindex >= 0 {
+                                return list_get(members, mindex).mutable;
+                            }
+                        }
+                    }
                 }
+                _ => {}
             }
+            place_root_mutable(base)
         }
-        ExprKind::FieldExpr(base, _) => place_root_mutable(base),
         _ => false,
     }
 }
 
 fun check_assign(target: Expr, value: Expr, at: Int) -> HirStmt {
     match target.kind {
-        ExprKind::IdentExpr(name) => {
+        ExprKind.IdentExpr(name) => {
             let index = lookup_local(name);
             if index < 0 {
-                let ignored = check_expr(value, TypeExpect::NoExpect);
+                let ignored = check_expr(value, TypeExpect.NoExpect);
                 error_at("undefined variable `" + name + "`", target.start);
-                HirStmt { kind: HirStmtKind::HExpr(error_hir_expr(at)), at: at }
+                HirStmt { kind: HirStmtKind.HExpr(error_hir_expr(at)), at: at }
             } else {
                 let target_ty = local_type(index);
-                let value_hir = check_expr(value, TypeExpect::Expect(target_ty));
+                let value_hir = check_expr(value, TypeExpect.Expect(target_ty));
                 if not local_mutable(index) {
                     error_at("cannot assign to immutable variable `" + name + "`; declare it with `var` instead of `let`", at);
                 }
-                let id = list_get(@sema::locals, index).id;
-                HirStmt { kind: HirStmtKind::HAssign(id, value_hir), at: at }
+                let id = list_get(sema.locals, index).id;
+                HirStmt { kind: HirStmtKind.HAssign(id, value_hir), at: at }
             }
         }
-        ExprKind::GroupExpr(grp, member) => {
-            let gindex = find_group(grp.name);
-            if gindex < 0 {
-                let ignored = check_expr(value, TypeExpect::NoExpect);
-                error_at("undefined group `" + grp.name + "`", grp.start);
-                return HirStmt { kind: HirStmtKind::HExpr(error_hir_expr(at)), at: at };
+        ExprKind.FieldExpr(base, field) => {
+            var group_index = -1;
+            var group_name = "";
+            match base.kind {
+                ExprKind.IdentExpr(gname) => {
+                    if lookup_local(gname) < 0 {
+                        group_index = find_group(gname);
+                        group_name = gname;
+                    }
+                }
+                _ => {}
             }
-            let entry = list_get(@sema::groups, gindex);
-            let members = entry.members;
-            let mindex = find_member(members, member.name);
-            if mindex < 0 {
-                let ignored = check_expr(value, TypeExpect::NoExpect);
-                error_at("group `" + grp.name + "` has no member `" + member.name + "`", member.start);
-                HirStmt { kind: HirStmtKind::HExpr(error_hir_expr(at)), at: at }
-            } else {
+            if group_index >= 0 {
+                let entry = list_get(sema.groups, group_index);
+                let members = entry.members;
+                let mindex = find_member(members, field.name);
+                if mindex < 0 {
+                    let ignored = check_expr(value, TypeExpect.NoExpect);
+                    error_at("group `" + group_name + "` has no member `" + field.name + "`", field.start);
+                    return HirStmt { kind: HirStmtKind.HExpr(error_hir_expr(at)), at: at };
+                }
                 let member_info = list_get(members, mindex);
-                let value_hir = check_expr(value, TypeExpect::Expect(member_info.ty));
+                let value_hir = check_expr(value, TypeExpect.Expect(member_info.ty));
                 if not member_info.mutable {
-                    error_at("cannot assign to immutable group member `@" + grp.name + "::" + member.name + "`; declare it with `var` in the group", at);
+                    error_at("cannot assign to immutable group member `" + group_name + "." + field.name + "`; declare it with `var` in the group", at);
                 }
-                HirStmt {
-                    kind: HirStmtKind::HGroupAssign(group_access_of(entry, mindex), value_hir),
+                return HirStmt {
+                    kind: HirStmtKind.HGroupAssign(group_access_of(entry, mindex), value_hir),
                     at: at,
-                }
+                };
             }
-        }
-        ExprKind::FieldExpr(base, field) => {
-            let base_hir = check_expr(base, TypeExpect::NoExpect);
+            let base_hir = check_expr(base, TypeExpect.NoExpect);
             match base_hir.ty {
-                Type::StructType(sname) => {
+                Type.StructType(sname) => {
                     let sindex = find_struct(sname);
-                    let fields = list_get(@sema::structs, sindex).fields;
+                    let fields = list_get(sema.structs, sindex).fields;
                     let findex = find_field(fields, field.name);
                     if findex < 0 {
-                        let ignored = check_expr(value, TypeExpect::NoExpect);
+                        let ignored = check_expr(value, TypeExpect.NoExpect);
                         error_at("struct `" + sname + "` has no field `" + field.name + "`", field.start);
-                        HirStmt { kind: HirStmtKind::HExpr(error_hir_expr(at)), at: at }
+                        HirStmt { kind: HirStmtKind.HExpr(error_hir_expr(at)), at: at }
                     } else {
                         let field_ty = list_get(fields, findex).ty;
-                        let value_hir = check_expr(value, TypeExpect::Expect(field_ty));
+                        let value_hir = check_expr(value, TypeExpect.Expect(field_ty));
                         if not place_root_mutable(target) {
                             error_at("cannot assign to a field of an immutable place; declare the binding with `var`", at);
                         }
                         HirStmt {
-                            kind: HirStmtKind::HFieldAssign(base_hir, findex, value_hir),
+                            kind: HirStmtKind.HFieldAssign(base_hir, findex, value_hir),
                             at: at,
                         }
                     }
                 }
-                Type::ErrorType => {
-                    let ignored = check_expr(value, TypeExpect::NoExpect);
-                    HirStmt { kind: HirStmtKind::HExpr(error_hir_expr(at)), at: at }
+                Type.ErrorType => {
+                    let ignored = check_expr(value, TypeExpect.NoExpect);
+                    HirStmt { kind: HirStmtKind.HExpr(error_hir_expr(at)), at: at }
                 }
-                Type::NeverType => {
-                    let ignored = check_expr(value, TypeExpect::NoExpect);
+                Type.NeverType => {
+                    let ignored = check_expr(value, TypeExpect.NoExpect);
                     error_at("cannot assign to a field of a diverging expression", at);
-                    HirStmt { kind: HirStmtKind::HExpr(error_hir_expr(at)), at: at }
+                    HirStmt { kind: HirStmtKind.HExpr(error_hir_expr(at)), at: at }
                 }
                 _ => {
-                    let ignored = check_expr(value, TypeExpect::NoExpect);
+                    let ignored = check_expr(value, TypeExpect.NoExpect);
                     error_at("cannot assign to field `" + field.name + "` on value of type `" + type_name(base_hir.ty) + "`", field.start);
-                    HirStmt { kind: HirStmtKind::HExpr(error_hir_expr(at)), at: at }
+                    HirStmt { kind: HirStmtKind.HExpr(error_hir_expr(at)), at: at }
                 }
             }
         }
         _ => {
-            let ignored = check_expr(value, TypeExpect::NoExpect);
+            let ignored = check_expr(value, TypeExpect.NoExpect);
             error_at("invalid assignment target; only variables can be assigned", target.start);
-            HirStmt { kind: HirStmtKind::HExpr(error_hir_expr(at)), at: at }
+            HirStmt { kind: HirStmtKind.HExpr(error_hir_expr(at)), at: at }
         }
     }
 }
@@ -921,8 +940,8 @@ fun check_assign(target: Expr, value: Expr, at: Int) -> HirStmt {
 fun check_expr(expr: Expr, expected: TypeExpect) -> HirExpr {
     var found = check_expr_inner(expr, expected);
     match expected {
-        TypeExpect::NoExpect => {}
-        TypeExpect::Expect(want) => {
+        TypeExpect.NoExpect => {}
+        TypeExpect.Expect(want) => {
             found.ty = unify(found.ty, want, expr.start);
         }
     }
@@ -931,7 +950,7 @@ fun check_expr(expr: Expr, expected: TypeExpect) -> HirExpr {
 
 fun undefined_variable_message(name: String) -> String {
     if find_group(name) >= 0 {
-        "undefined variable `" + name + "` (`" + name + "` is a group; access its members with `@" + name + "::member`)"
+        "undefined variable `" + name + "` (`" + name + "` is a group; access its members with `" + name + ".member`)"
     } else if find_func(name) >= 0 {
         "undefined variable `" + name + "` (`" + name + "` is a function; call it with `" + name + "(...)`)"
     } else if find_struct(name) >= 0 or find_enum(name) >= 0 {
@@ -946,8 +965,8 @@ fun undefined_variable_message(name: String) -> String {
 fun check_ident_expr(name: String, at: Int) -> HirExpr {
     let index = lookup_local(name);
     if index >= 0 {
-        let local = list_get(@sema::locals, index);
-        return HirExpr { kind: HirExprKind::HLocal(local.id), ty: local.ty, at: at };
+        let local = list_get(sema.locals, index);
+        return HirExpr { kind: HirExprKind.HLocal(local.id), ty: local.ty, at: at };
     }
     error_at(undefined_variable_message(name), at);
     error_hir_expr(at)
@@ -959,7 +978,7 @@ fun check_group_access(grp: Ident, member: Ident, at: Int) -> HirExpr {
         error_at("undefined group `" + grp.name + "`", grp.start);
         return error_hir_expr(at);
     }
-    let entry = list_get(@sema::groups, gindex);
+    let entry = list_get(sema.groups, gindex);
     let members = entry.members;
     let mindex = find_member(members, member.name);
     if mindex < 0 {
@@ -968,7 +987,7 @@ fun check_group_access(grp: Ident, member: Ident, at: Int) -> HirExpr {
     }
     let member_ty = list_get(members, mindex).ty;
     HirExpr {
-        kind: HirExprKind::HGroupField(group_access_of(entry, mindex)),
+        kind: HirExprKind.HGroupField(group_access_of(entry, mindex)),
         ty: member_ty,
         at: at,
     }
@@ -976,57 +995,57 @@ fun check_group_access(grp: Ident, member: Ident, at: Int) -> HirExpr {
 
 fun check_expr_inner(expr: Expr, expected: TypeExpect) -> HirExpr {
     match expr.kind {
-        ExprKind::IntLit(value) => HirExpr { kind: HirExprKind::HInt(value), ty: Type::IntType, at: expr.start },
-        ExprKind::FloatLit(value) => HirExpr { kind: HirExprKind::HFloat(value), ty: Type::FloatType, at: expr.start },
-        ExprKind::BoolLit(value) => HirExpr { kind: HirExprKind::HBool(value), ty: Type::BoolType, at: expr.start },
-        ExprKind::StringLit(value) => HirExpr { kind: HirExprKind::HString(value), ty: Type::StringType, at: expr.start },
-        ExprKind::UnitLit => HirExpr { kind: HirExprKind::HUnit, ty: Type::UnitType, at: expr.start },
-        ExprKind::IdentExpr(name) => check_ident_expr(name, expr.start),
-        ExprKind::PathExpr(enum_name, variant) => check_variant_value(enum_name, variant, expr.start),
-        ExprKind::GroupExpr(grp, member) => check_group_access(grp, member, expr.start),
-        ExprKind::BlockExpr(block) => check_block(block, expected),
-        ExprKind::IfExpr(info) => check_if(info, expected, expr.start),
-        ExprKind::MatchExpr(info) => check_match(info, expected, expr.start),
-        ExprKind::WhileExpr(info) => check_while(info, expr.start),
-        ExprKind::ReturnExpr(operand) => check_return(operand, expr.start),
-        ExprKind::BreakExpr => check_break(expr.start),
-        ExprKind::ContinueExpr => check_continue(expr.start),
-        ExprKind::UnaryExpr(op, operand) => check_unary(op, operand, expr.start),
-        ExprKind::BinaryExpr(op, lhs, rhs) => check_binary(op, lhs, rhs, expr.start),
-        ExprKind::CallExpr(callee, args) => check_call(callee, args, expr.start, expected),
-        ExprKind::FieldExpr(base, field) => check_field(base, field, expr.start),
-        ExprKind::StructInitExpr(name, fields) => check_struct_init(name, fields, expr.start),
-        ExprKind::ErrorExpr => error_hir_expr(expr.start),
+        ExprKind.IntLit(value) => HirExpr { kind: HirExprKind.HInt(value), ty: Type.IntType, at: expr.start },
+        ExprKind.FloatLit(value) => HirExpr { kind: HirExprKind.HFloat(value), ty: Type.FloatType, at: expr.start },
+        ExprKind.BoolLit(value) => HirExpr { kind: HirExprKind.HBool(value), ty: Type.BoolType, at: expr.start },
+        ExprKind.StringLit(value) => HirExpr { kind: HirExprKind.HString(value), ty: Type.StringType, at: expr.start },
+        ExprKind.UnitLit => HirExpr { kind: HirExprKind.HUnit, ty: Type.UnitType, at: expr.start },
+        ExprKind.IdentExpr(name) => check_ident_expr(name, expr.start),
+        ExprKind.InterpLit(parts) => check_interp(parts, expr.start),
+        ExprKind.BlockExpr(block) => check_block(block, expected),
+        ExprKind.IfExpr(info) => check_if(info, expected, expr.start),
+        ExprKind.MatchExpr(info) => check_match(info, expected, expr.start),
+        ExprKind.WhileExpr(info) => check_while(info, expr.start),
+        ExprKind.ForExpr(loop_var, iter, body) => check_for(loop_var, iter, body, expr.start),
+        ExprKind.ReturnExpr(operand) => check_return(operand, expr.start),
+        ExprKind.BreakExpr => check_break(expr.start),
+        ExprKind.ContinueExpr => check_continue(expr.start),
+        ExprKind.UnaryExpr(op, operand) => check_unary(op, operand, expr.start),
+        ExprKind.BinaryExpr(op, lhs, rhs) => check_binary(op, lhs, rhs, expr.start),
+        ExprKind.CallExpr(callee, args) => check_call(callee, args, expr.start, expected),
+        ExprKind.FieldExpr(base, field) => check_field(base, field, expr.start),
+        ExprKind.StructInitExpr(name, fields) => check_struct_init(name, fields, expr.start),
+        ExprKind.ErrorExpr => error_hir_expr(expr.start),
     }
 }
 
 fun check_if(info: IfExpr, expected: TypeExpect, at: Int) -> HirExpr {
-    let cond_hir = check_expr(info.cond, TypeExpect::Expect(Type::BoolType));
+    let cond_hir = check_expr(info.cond, TypeExpect.Expect(Type.BoolType));
     match info.else_branch {
-        ExprOpt::SomeExpr(else_expr) => {
+        ExprOpt.SomeExpr(else_expr) => {
             let then_hir = check_block(info.then_branch, expected);
             let else_hir = check_expr(else_expr, expected);
             let ty = unify(then_hir.ty, else_hir.ty, at);
             HirExpr {
-                kind: HirExprKind::HIf(cond_hir, then_hir, HirExprOpt::SomeHirExpr(else_hir)),
+                kind: HirExprKind.HIf(cond_hir, then_hir, HirExprOpt.SomeHirExpr(else_hir)),
                 ty: ty,
                 at: at,
             }
         }
-        ExprOpt::NoExpr => {
-            var then_hir = check_block(info.then_branch, TypeExpect::NoExpect);
+        ExprOpt.NoExpr => {
+            var then_hir = check_block(info.then_branch, TypeExpect.NoExpect);
             if is_unit_type(then_hir.ty) or is_never_type(then_hir.ty) {
-                let ty = unify(then_hir.ty, Type::UnitType, at);
+                let ty = unify(then_hir.ty, Type.UnitType, at);
                 then_hir.ty = ty;
                 HirExpr {
-                    kind: HirExprKind::HIf(cond_hir, then_hir, HirExprOpt::NoHirExpr),
+                    kind: HirExprKind.HIf(cond_hir, then_hir, HirExprOpt.NoHirExpr),
                     ty: ty,
                     at: at,
                 }
             } else if is_error_type(then_hir.ty) {
                 HirExpr {
-                    kind: HirExprKind::HIf(cond_hir, then_hir, HirExprOpt::NoHirExpr),
-                    ty: Type::ErrorType,
+                    kind: HirExprKind.HIf(cond_hir, then_hir, HirExprOpt.NoHirExpr),
+                    ty: Type.ErrorType,
                     at: at,
                 }
             } else {
@@ -1038,10 +1057,10 @@ fun check_if(info: IfExpr, expected: TypeExpect, at: Int) -> HirExpr {
 }
 
 fun check_match(info: MatchExpr, expected: TypeExpect, at: Int) -> HirExpr {
-    let errors_before = len(@sema::errors);
-    let scrut_hir = check_expr(info.scrutinee, TypeExpect::NoExpect);
+    let errors_before = len(sema.errors);
+    let scrut_hir = check_expr(info.scrutinee, TypeExpect.NoExpect);
     let scrut_ty = scrut_hir.ty;
-    var result = TyOpt::NoTy;
+    var result = TyOpt.NoTy;
     let unguarded: List<Pattern> = list();
     var arms: List<HirArm> = list();
     var i = 0;
@@ -1049,21 +1068,21 @@ fun check_match(info: MatchExpr, expected: TypeExpect, at: Int) -> HirExpr {
         let arm = list_get(info.arms, i);
         enter_scope();
         let pattern = check_pattern(arm.pattern, scrut_ty);
-        var guard = HirExprOpt::NoHirExpr;
+        var guard = HirExprOpt.NoHirExpr;
         match arm.guard {
-            ExprOpt::SomeExpr(guard_expr) => {
-                let guard_hir = check_expr(guard_expr, TypeExpect::Expect(Type::BoolType));
-                guard = HirExprOpt::SomeHirExpr(guard_hir);
+            ExprOpt.SomeExpr(guard_expr) => {
+                let guard_hir = check_expr(guard_expr, TypeExpect.Expect(Type.BoolType));
+                guard = HirExprOpt.SomeHirExpr(guard_hir);
             }
-            ExprOpt::NoExpr => {
+            ExprOpt.NoExpr => {
                 push(unguarded, arm.pattern);
             }
         }
         let body = check_expr(arm.body, expected);
         exit_scope();
         result = match result {
-            TyOpt::NoTy => TyOpt::SomeTy(body.ty),
-            TyOpt::SomeTy(previous) => TyOpt::SomeTy(unify(previous, body.ty, arm.body.start)),
+            TyOpt.NoTy => TyOpt.SomeTy(body.ty),
+            TyOpt.SomeTy(previous) => TyOpt.SomeTy(unify(previous, body.ty, arm.body.start)),
         };
         push(arms, HirArm {
             pattern: pattern,
@@ -1073,64 +1092,297 @@ fun check_match(info: MatchExpr, expected: TypeExpect, at: Int) -> HirExpr {
         });
         i = i + 1;
     }
-    if len(@sema::errors) == errors_before and not is_error_type(scrut_ty) and not is_never_type(scrut_ty) {
+    if len(sema.errors) == errors_before and not is_error_type(scrut_ty) and not is_never_type(scrut_ty) {
         if not is_exhaustive(scrut_ty, unguarded) {
             error_at("non-exhaustive pattern match: not all possible values are covered", at);
         }
     }
     let ty = match result {
-        TyOpt::SomeTy(t) => t,
-        TyOpt::NoTy => match expected {
-            TypeExpect::Expect(want) => want,
-            TypeExpect::NoExpect => Type::NeverType,
+        TyOpt.SomeTy(t) => t,
+        TyOpt.NoTy => match expected {
+            TypeExpect.Expect(want) => want,
+            TypeExpect.NoExpect => Type.NeverType,
         },
     };
-    HirExpr { kind: HirExprKind::HMatch(scrut_hir, arms), ty: ty, at: at }
+    HirExpr { kind: HirExprKind.HMatch(scrut_hir, arms), ty: ty, at: at }
 }
 
 fun check_while(info: WhileExpr, at: Int) -> HirExpr {
-    let cond_hir = check_expr(info.cond, TypeExpect::Expect(Type::BoolType));
-    @sema::loop_depth = @sema::loop_depth + 1;
-    let body_hir = check_block(info.body, TypeExpect::Expect(Type::UnitType));
-    @sema::loop_depth = @sema::loop_depth - 1;
-    HirExpr { kind: HirExprKind::HWhile(cond_hir, body_hir), ty: Type::UnitType, at: at }
+    let cond_hir = check_expr(info.cond, TypeExpect.Expect(Type.BoolType));
+    sema.loop_depth = sema.loop_depth + 1;
+    let body_hir = check_block(info.body, TypeExpect.Expect(Type.UnitType));
+    sema.loop_depth = sema.loop_depth - 1;
+    HirExpr { kind: HirExprKind.HWhile(cond_hir, body_hir), ty: Type.UnitType, at: at }
+}
+
+fun check_interp(parts: List<InterpPart>, at: Int) -> HirExpr {
+    var pieces: List<HirExpr> = list();
+    var failed = false;
+    var i = 0;
+    while i < len(parts) {
+        let part = list_get(parts, i);
+        match part {
+            InterpPart.InterpLiteral(text) => {
+                if len(text) > 0 {
+                    push(pieces, HirExpr { kind: HirExprKind.HString(text), ty: Type.StringType, at: at });
+                }
+            }
+            InterpPart.InterpExpr(part_expr) => {
+                let typed = check_expr(part_expr, TypeExpect.NoExpect);
+                match typed.ty {
+                    Type.IntType => {
+                        push(pieces, single_arg_call("to_string", typed, Type.StringType, part_expr.start));
+                    }
+                    Type.FloatType => {
+                        push(pieces, single_arg_call("to_string", typed, Type.StringType, part_expr.start));
+                    }
+                    Type.BoolType => {
+                        push(pieces, single_arg_call("to_string", typed, Type.StringType, part_expr.start));
+                    }
+                    Type.StringType => {
+                        push(pieces, single_arg_call("to_string", typed, Type.StringType, part_expr.start));
+                    }
+                    Type.NeverType => {
+                        push(pieces, single_arg_call("to_string", typed, Type.NeverType, part_expr.start));
+                    }
+                    Type.ErrorType => {
+                        failed = true;
+                    }
+                    _ => {
+                        error_at("string interpolation cannot format values of type `" + type_name(typed.ty) + "`; only Int, Float, Bool, and String can be interpolated", part_expr.start);
+                        failed = true;
+                    }
+                }
+            }
+        }
+        i = i + 1;
+    }
+    if failed {
+        return error_hir_expr(at);
+    }
+    if len(pieces) == 0 {
+        return HirExpr { kind: HirExprKind.HString(""), ty: Type.StringType, at: at };
+    }
+    var acc = list_get(pieces, 0);
+    var j = 1;
+    while j < len(pieces) {
+        let piece = list_get(pieces, j);
+        let ty = binary_result(BinOp.AddOp, acc.ty, piece.ty, at);
+        acc = HirExpr { kind: HirExprKind.HBinary(BinOp.AddOp, acc, piece), ty: ty, at: at };
+        j = j + 1;
+    }
+    acc
+}
+
+fun for_local_expr(id: Int, ty: Type, at: Int) -> HirExpr {
+    HirExpr { kind: HirExprKind.HLocal(id), ty: ty, at: at }
+}
+
+fun for_int_expr(value: Int, at: Int) -> HirExpr {
+    HirExpr { kind: HirExprKind.HInt(value), ty: Type.IntType, at: at }
+}
+
+fun for_bool_expr(value: Bool, at: Int) -> HirExpr {
+    HirExpr { kind: HirExprKind.HBool(value), ty: Type.BoolType, at: at }
+}
+
+fun for_assign_stmt(id: Int, value: HirExpr, at: Int) -> HirStmt {
+    HirStmt { kind: HirStmtKind.HAssign(id, value), at: at }
+}
+
+fun for_add_one_expr(id: Int, at: Int) -> HirExpr {
+    HirExpr {
+        kind: HirExprKind.HBinary(BinOp.AddOp, for_local_expr(id, Type.IntType, at), for_int_expr(1, at)),
+        ty: Type.IntType,
+        at: at,
+    }
+}
+
+fun for_binary(op: BinOp, lhs: HirExpr, rhs: HirExpr, ty: Type, at: Int) -> HirExpr {
+    HirExpr { kind: HirExprKind.HBinary(op, lhs, rhs), ty: ty, at: at }
+}
+
+fun for_unit_block(stmts: List<HirStmt>, at: Int) -> HirExpr {
+    HirExpr { kind: HirExprKind.HBlock(stmts, HirExprOpt.NoHirExpr), ty: Type.UnitType, at: at }
+}
+
+fun check_for(loop_var: Ident, iter: ForIter, body: Block, at: Int) -> HirExpr {
+    match iter {
+        ForIter.ForRange(start, end_expr, inclusive) => {
+            let start_typed = check_expr(start, TypeExpect.Expect(Type.IntType));
+            let end_typed = check_expr(end_expr, TypeExpect.Expect(Type.IntType));
+            let diverges = is_never_type(start_typed.ty) or is_never_type(end_typed.ty);
+            enter_scope();
+            let var_id = declare_local(loop_var.name, Type.IntType, false, loop_var.start);
+            sema.loop_depth = sema.loop_depth + 1;
+            let body_typed = check_block(body, TypeExpect.Expect(Type.UnitType));
+            sema.loop_depth = sema.loop_depth - 1;
+            exit_scope();
+
+            let iter_id = add_hidden_local("__veyr_for_iter", Type.IntType, true);
+            let end_id = add_hidden_local("__veyr_for_end", Type.IntType, false);
+            var stmts: List<HirStmt> = list();
+            push(stmts, HirStmt { kind: HirStmtKind.HLet(iter_id, start_typed), at: at });
+            push(stmts, HirStmt { kind: HirStmtKind.HLet(end_id, end_typed), at: at });
+            if inclusive {
+                let running_id = add_hidden_local("__veyr_for_running", Type.BoolType, true);
+                push(stmts, HirStmt { kind: HirStmtKind.HLet(running_id, for_bool_expr(true, at)), at: at });
+                let bind = HirStmt {
+                    kind: HirStmtKind.HLet(var_id, for_local_expr(iter_id, Type.IntType, at)),
+                    at: at,
+                };
+                var stop_stmts: List<HirStmt> = list();
+                push(stop_stmts, for_assign_stmt(running_id, for_bool_expr(false, at), at));
+                let stop_block = for_unit_block(stop_stmts, at);
+                var inc_stmts: List<HirStmt> = list();
+                push(inc_stmts, for_assign_stmt(iter_id, for_add_one_expr(iter_id, at), at));
+                let inc_block = for_unit_block(inc_stmts, at);
+                let eq = for_binary(BinOp.EqOp, for_local_expr(iter_id, Type.IntType, at), for_local_expr(end_id, Type.IntType, at), Type.BoolType, at);
+                let step_if = HirExpr {
+                    kind: HirExprKind.HIf(eq, stop_block, HirExprOpt.SomeHirExpr(inc_block)),
+                    ty: Type.UnitType,
+                    at: at,
+                };
+                var loop_stmts: List<HirStmt> = list();
+                push(loop_stmts, bind);
+                push(loop_stmts, HirStmt { kind: HirStmtKind.HExpr(step_if), at: at });
+                push(loop_stmts, HirStmt { kind: HirStmtKind.HExpr(body_typed), at: at });
+                let loop_body = for_unit_block(loop_stmts, body.start);
+                let le = for_binary(BinOp.LeOp, for_local_expr(iter_id, Type.IntType, at), for_local_expr(end_id, Type.IntType, at), Type.BoolType, at);
+                let cond = for_binary(BinOp.AndOp, for_local_expr(running_id, Type.BoolType, at), le, Type.BoolType, at);
+                let while_expr = HirExpr {
+                    kind: HirExprKind.HWhile(cond, loop_body),
+                    ty: Type.UnitType,
+                    at: at,
+                };
+                push(stmts, HirStmt { kind: HirStmtKind.HExpr(while_expr), at: at });
+            } else {
+                let bind = HirStmt {
+                    kind: HirStmtKind.HLet(var_id, for_local_expr(iter_id, Type.IntType, at)),
+                    at: at,
+                };
+                let step = for_assign_stmt(iter_id, for_add_one_expr(iter_id, at), at);
+                var loop_stmts: List<HirStmt> = list();
+                push(loop_stmts, bind);
+                push(loop_stmts, step);
+                push(loop_stmts, HirStmt { kind: HirStmtKind.HExpr(body_typed), at: at });
+                let loop_body = for_unit_block(loop_stmts, body.start);
+                let cond = for_binary(BinOp.LtOp, for_local_expr(iter_id, Type.IntType, at), for_local_expr(end_id, Type.IntType, at), Type.BoolType, at);
+                let while_expr = HirExpr {
+                    kind: HirExprKind.HWhile(cond, loop_body),
+                    ty: Type.UnitType,
+                    at: at,
+                };
+                push(stmts, HirStmt { kind: HirStmtKind.HExpr(while_expr), at: at });
+            }
+            let result_ty = if diverges {
+                Type.NeverType
+            } else {
+                Type.UnitType
+            };
+            HirExpr { kind: HirExprKind.HBlock(stmts, HirExprOpt.NoHirExpr), ty: result_ty, at: at }
+        }
+        ForIter.ForList(list_expr) => {
+            let list_typed = check_expr(list_expr, TypeExpect.NoExpect);
+            var collection_error = false;
+            var diverges = false;
+            var elem = Type.ErrorType;
+            match list_typed.ty {
+                Type.ListType(inner) => {
+                    elem = inner;
+                }
+                Type.NeverType => {
+                    diverges = true;
+                }
+                Type.ErrorType => {
+                    collection_error = true;
+                }
+                _ => {
+                    error_at("`for` loop expects a List or an Int range, found `" + type_name(list_typed.ty) + "`", list_expr.start);
+                    collection_error = true;
+                }
+            }
+            enter_scope();
+            let var_id = declare_local(loop_var.name, elem, false, loop_var.start);
+            sema.loop_depth = sema.loop_depth + 1;
+            let body_typed = check_block(body, TypeExpect.Expect(Type.UnitType));
+            sema.loop_depth = sema.loop_depth - 1;
+            exit_scope();
+            if collection_error {
+                return error_hir_expr(at);
+            }
+            if diverges {
+                var d_stmts: List<HirStmt> = list();
+                push(d_stmts, HirStmt { kind: HirStmtKind.HExpr(list_typed), at: at });
+                return HirExpr { kind: HirExprKind.HBlock(d_stmts, HirExprOpt.NoHirExpr), ty: Type.NeverType, at: at };
+            }
+            let list_ty = Type.ListType(elem);
+            let list_id = add_hidden_local("__veyr_for_list", list_ty, false);
+            let idx_id = add_hidden_local("__veyr_for_index", Type.IntType, true);
+            let end_id = add_hidden_local("__veyr_for_end", Type.IntType, false);
+            var len_args: List<HirExpr> = list();
+            push(len_args, for_local_expr(list_id, list_ty, at));
+            let len_expr = builtin_call("len", len_args, Type.IntType, at);
+            var get_args: List<HirExpr> = list();
+            push(get_args, for_local_expr(list_id, list_ty, at));
+            push(get_args, for_local_expr(idx_id, Type.IntType, at));
+            let get_expr = builtin_call("list_get", get_args, elem, at);
+            var stmts: List<HirStmt> = list();
+            push(stmts, HirStmt { kind: HirStmtKind.HLet(list_id, list_typed), at: at });
+            push(stmts, HirStmt { kind: HirStmtKind.HLet(idx_id, for_int_expr(0, at)), at: at });
+            push(stmts, HirStmt { kind: HirStmtKind.HLet(end_id, len_expr), at: at });
+            let cond = for_binary(BinOp.LtOp, for_local_expr(idx_id, Type.IntType, at), for_local_expr(end_id, Type.IntType, at), Type.BoolType, at);
+            var loop_stmts: List<HirStmt> = list();
+            push(loop_stmts, HirStmt { kind: HirStmtKind.HLet(var_id, get_expr), at: at });
+            push(loop_stmts, for_assign_stmt(idx_id, for_add_one_expr(idx_id, at), at));
+            push(loop_stmts, HirStmt { kind: HirStmtKind.HExpr(body_typed), at: at });
+            let loop_body = for_unit_block(loop_stmts, body.start);
+            let while_expr = HirExpr {
+                kind: HirExprKind.HWhile(cond, loop_body),
+                ty: Type.UnitType,
+                at: at,
+            };
+            push(stmts, HirStmt { kind: HirStmtKind.HExpr(while_expr), at: at });
+            HirExpr { kind: HirExprKind.HBlock(stmts, HirExprOpt.NoHirExpr), ty: Type.UnitType, at: at }
+        }
+    }
 }
 
 fun check_return(operand: ExprOpt, at: Int) -> HirExpr {
-    if is_unit_type(@sema::ret) {
+    if is_unit_type(sema.ret) {
         match operand {
-            ExprOpt::SomeExpr(value) => {
-                let value_hir = check_expr(value, TypeExpect::NoExpect);
+            ExprOpt.SomeExpr(value) => {
+                let value_hir = check_expr(value, TypeExpect.NoExpect);
                 if not is_never_type(value_hir.ty) and not is_error_type(value_hir.ty) {
                     error_at("cannot return a value of type `" + type_name(value_hir.ty) + "` from a function that returns `Unit`", value.start);
                 }
                 HirExpr {
-                    kind: HirExprKind::HReturn(HirExprOpt::SomeHirExpr(value_hir)),
-                    ty: Type::NeverType,
+                    kind: HirExprKind.HReturn(HirExprOpt.SomeHirExpr(value_hir)),
+                    ty: Type.NeverType,
                     at: at,
                 }
             }
-            ExprOpt::NoExpr => HirExpr {
-                kind: HirExprKind::HReturn(HirExprOpt::NoHirExpr),
-                ty: Type::NeverType,
+            ExprOpt.NoExpr => HirExpr {
+                kind: HirExprKind.HReturn(HirExprOpt.NoHirExpr),
+                ty: Type.NeverType,
                 at: at,
             },
         }
     } else {
         match operand {
-            ExprOpt::SomeExpr(value) => {
-                let value_hir = check_expr(value, TypeExpect::Expect(@sema::ret));
+            ExprOpt.SomeExpr(value) => {
+                let value_hir = check_expr(value, TypeExpect.Expect(sema.ret));
                 HirExpr {
-                    kind: HirExprKind::HReturn(HirExprOpt::SomeHirExpr(value_hir)),
-                    ty: Type::NeverType,
+                    kind: HirExprKind.HReturn(HirExprOpt.SomeHirExpr(value_hir)),
+                    ty: Type.NeverType,
                     at: at,
                 }
             }
-            ExprOpt::NoExpr => {
-                error_at("`return` needs a value of type `" + type_name(@sema::ret) + "`", at);
+            ExprOpt.NoExpr => {
+                error_at("`return` needs a value of type `" + type_name(sema.ret) + "`", at);
                 HirExpr {
-                    kind: HirExprKind::HReturn(HirExprOpt::NoHirExpr),
-                    ty: Type::ErrorType,
+                    kind: HirExprKind.HReturn(HirExprOpt.NoHirExpr),
+                    ty: Type.ErrorType,
                     at: at,
                 }
             }
@@ -1139,178 +1391,178 @@ fun check_return(operand: ExprOpt, at: Int) -> HirExpr {
 }
 
 fun check_break(at: Int) -> HirExpr {
-    if @sema::loop_depth == 0 {
+    if sema.loop_depth == 0 {
         error_at("`break` is only allowed inside a `while` loop", at);
     }
-    HirExpr { kind: HirExprKind::HBreak, ty: Type::NeverType, at: at }
+    HirExpr { kind: HirExprKind.HBreak, ty: Type.NeverType, at: at }
 }
 
 fun check_continue(at: Int) -> HirExpr {
-    if @sema::loop_depth == 0 {
+    if sema.loop_depth == 0 {
         error_at("`continue` is only allowed inside a `while` loop", at);
     }
-    HirExpr { kind: HirExprKind::HContinue, ty: Type::NeverType, at: at }
+    HirExpr { kind: HirExprKind.HContinue, ty: Type.NeverType, at: at }
 }
 
 fun check_unary(op: UnOp, operand: Expr, at: Int) -> HirExpr {
-    let operand_hir = check_expr(operand, TypeExpect::NoExpect);
+    let operand_hir = check_expr(operand, TypeExpect.NoExpect);
     let operand_ty = operand_hir.ty;
     let ty = match op {
-        UnOp::NegOp => {
-            if type_eq(operand_ty, Type::IntType) or type_eq(operand_ty, Type::FloatType) or is_never_type(operand_ty) {
+        UnOp.NegOp => {
+            if type_eq(operand_ty, Type.IntType) or type_eq(operand_ty, Type.FloatType) or is_never_type(operand_ty) {
                 operand_ty
             } else if is_error_type(operand_ty) {
-                Type::ErrorType
+                Type.ErrorType
             } else {
                 error_at("unary operator `-` cannot be applied to `" + type_name(operand_ty) + "`", at);
-                Type::ErrorType
+                Type.ErrorType
             }
         }
-        UnOp::NotOp => {
-            if type_eq(operand_ty, Type::BoolType) {
-                Type::BoolType
+        UnOp.NotOp => {
+            if type_eq(operand_ty, Type.BoolType) {
+                Type.BoolType
             } else if is_never_type(operand_ty) {
-                Type::NeverType
+                Type.NeverType
             } else if is_error_type(operand_ty) {
-                Type::ErrorType
+                Type.ErrorType
             } else {
                 error_at("unary operator `!` cannot be applied to `" + type_name(operand_ty) + "`", at);
-                Type::ErrorType
+                Type.ErrorType
             }
         }
     };
-    HirExpr { kind: HirExprKind::HUnary(op, operand_hir), ty: ty, at: at }
+    HirExpr { kind: HirExprKind.HUnary(op, operand_hir), ty: ty, at: at }
 }
 
 fun binop_symbol(op: BinOp) -> String {
     match op {
-        BinOp::AddOp => "+",
-        BinOp::SubOp => "-",
-        BinOp::MulOp => "*",
-        BinOp::DivOp => "/",
-        BinOp::RemOp => "%",
-        BinOp::EqOp => "==",
-        BinOp::NeOp => "!=",
-        BinOp::LtOp => "<",
-        BinOp::LeOp => "<=",
-        BinOp::GtOp => ">",
-        BinOp::GeOp => ">=",
-        BinOp::AndOp => "&&",
-        BinOp::OrOp => "||",
+        BinOp.AddOp => "+",
+        BinOp.SubOp => "-",
+        BinOp.MulOp => "*",
+        BinOp.DivOp => "/",
+        BinOp.RemOp => "%",
+        BinOp.EqOp => "==",
+        BinOp.NeOp => "!=",
+        BinOp.LtOp => "<",
+        BinOp.LeOp => "<=",
+        BinOp.GtOp => ">",
+        BinOp.GeOp => ">=",
+        BinOp.AndOp => "&&",
+        BinOp.OrOp => "||",
     }
 }
 
 fun bad_binary(op: BinOp, lt: Type, rt: Type, at: Int) -> Type {
     error_at("operator `" + binop_symbol(op) + "` cannot be applied to `" + type_name(lt) + "` and `" + type_name(rt) + "`", at);
-    Type::ErrorType
+    Type.ErrorType
 }
 
 fun numeric_binary(op: BinOp, lt: Type, rt: Type, at: Int) -> Type {
-    if type_eq(lt, Type::IntType) and type_eq(rt, Type::IntType) {
-        return Type::IntType;
+    if type_eq(lt, Type.IntType) and type_eq(rt, Type.IntType) {
+        return Type.IntType;
     }
-    if type_eq(lt, Type::FloatType) and type_eq(rt, Type::FloatType) {
-        return Type::FloatType;
+    if type_eq(lt, Type.FloatType) and type_eq(rt, Type.FloatType) {
+        return Type.FloatType;
     }
     bad_binary(op, lt, rt, at)
 }
 
 fun comparison_result(op: BinOp, lt: Type, rt: Type, at: Int) -> Type {
     if is_primitive_type(lt) and type_eq(lt, rt) {
-        return Type::BoolType;
+        return Type.BoolType;
     }
     if type_eq(lt, rt) {
         error_at("values of type `" + type_name(lt) + "` cannot be compared with `" + binop_symbol(op) + "`", at);
     } else {
         error_at("cannot compare `" + type_name(lt) + "` and `" + type_name(rt) + "` with `" + binop_symbol(op) + "`", at);
     }
-    Type::ErrorType
+    Type.ErrorType
 }
 
 fun ordering_result(op: BinOp, lt: Type, rt: Type, at: Int) -> Type {
-    if type_eq(lt, Type::IntType) and type_eq(rt, Type::IntType) {
-        return Type::BoolType;
+    if type_eq(lt, Type.IntType) and type_eq(rt, Type.IntType) {
+        return Type.BoolType;
     }
-    if type_eq(lt, Type::FloatType) and type_eq(rt, Type::FloatType) {
-        return Type::BoolType;
+    if type_eq(lt, Type.FloatType) and type_eq(rt, Type.FloatType) {
+        return Type.BoolType;
     }
     bad_binary(op, lt, rt, at)
 }
 
 fun is_and_op(op: BinOp) -> Bool {
     match op {
-        BinOp::AndOp => true,
+        BinOp.AndOp => true,
         _ => false,
     }
 }
 
 fun is_or_op(op: BinOp) -> Bool {
     match op {
-        BinOp::OrOp => true,
+        BinOp.OrOp => true,
         _ => false,
     }
 }
 
 fun check_binary(op: BinOp, lhs: Expr, rhs: Expr, at: Int) -> HirExpr {
-    let lhs_hir = check_expr(lhs, TypeExpect::NoExpect);
-    let rhs_hir = check_expr(rhs, TypeExpect::NoExpect);
+    let lhs_hir = check_expr(lhs, TypeExpect.NoExpect);
+    let rhs_hir = check_expr(rhs, TypeExpect.NoExpect);
     let ty = binary_result(op, lhs_hir.ty, rhs_hir.ty, at);
-    HirExpr { kind: HirExprKind::HBinary(op, lhs_hir, rhs_hir), ty: ty, at: at }
+    HirExpr { kind: HirExprKind.HBinary(op, lhs_hir, rhs_hir), ty: ty, at: at }
 }
 
 fun binary_result(op: BinOp, lt: Type, rt: Type, at: Int) -> Type {
     if is_error_type(lt) or is_error_type(rt) {
-        return Type::ErrorType;
+        return Type.ErrorType;
     }
     if is_never_type(lt) {
-        return Type::NeverType;
+        return Type.NeverType;
     }
     if (is_and_op(op) or is_or_op(op)) and is_never_type(rt) {
         // `false && <diverge>` and `true || <diverge>` can complete normally.
-        return Type::BoolType;
+        return Type.BoolType;
     }
     if is_never_type(rt) {
-        return Type::NeverType;
+        return Type.NeverType;
     }
     match op {
-        BinOp::AddOp => {
-            if type_eq(lt, Type::IntType) and type_eq(rt, Type::IntType) {
-                Type::IntType
-            } else if type_eq(lt, Type::FloatType) and type_eq(rt, Type::FloatType) {
-                Type::FloatType
-            } else if type_eq(lt, Type::StringType) and type_eq(rt, Type::StringType) {
-                Type::StringType
+        BinOp.AddOp => {
+            if type_eq(lt, Type.IntType) and type_eq(rt, Type.IntType) {
+                Type.IntType
+            } else if type_eq(lt, Type.FloatType) and type_eq(rt, Type.FloatType) {
+                Type.FloatType
+            } else if type_eq(lt, Type.StringType) and type_eq(rt, Type.StringType) {
+                Type.StringType
             } else {
                 bad_binary(op, lt, rt, at)
             }
         }
-        BinOp::SubOp => numeric_binary(op, lt, rt, at),
-        BinOp::MulOp => numeric_binary(op, lt, rt, at),
-        BinOp::DivOp => numeric_binary(op, lt, rt, at),
-        BinOp::RemOp => {
-            if type_eq(lt, Type::IntType) and type_eq(rt, Type::IntType) {
-                Type::IntType
+        BinOp.SubOp => numeric_binary(op, lt, rt, at),
+        BinOp.MulOp => numeric_binary(op, lt, rt, at),
+        BinOp.DivOp => numeric_binary(op, lt, rt, at),
+        BinOp.RemOp => {
+            if type_eq(lt, Type.IntType) and type_eq(rt, Type.IntType) {
+                Type.IntType
             } else {
                 error_at("operator `%` cannot be applied to `" + type_name(lt) + "` and `" + type_name(rt) + "` (remainder is only defined for `Int`)", at);
-                Type::ErrorType
+                Type.ErrorType
             }
         }
-        BinOp::EqOp => comparison_result(op, lt, rt, at),
-        BinOp::NeOp => comparison_result(op, lt, rt, at),
-        BinOp::LtOp => ordering_result(op, lt, rt, at),
-        BinOp::LeOp => ordering_result(op, lt, rt, at),
-        BinOp::GtOp => ordering_result(op, lt, rt, at),
-        BinOp::GeOp => ordering_result(op, lt, rt, at),
-        BinOp::AndOp => {
-            if type_eq(lt, Type::BoolType) and type_eq(rt, Type::BoolType) {
-                Type::BoolType
+        BinOp.EqOp => comparison_result(op, lt, rt, at),
+        BinOp.NeOp => comparison_result(op, lt, rt, at),
+        BinOp.LtOp => ordering_result(op, lt, rt, at),
+        BinOp.LeOp => ordering_result(op, lt, rt, at),
+        BinOp.GtOp => ordering_result(op, lt, rt, at),
+        BinOp.GeOp => ordering_result(op, lt, rt, at),
+        BinOp.AndOp => {
+            if type_eq(lt, Type.BoolType) and type_eq(rt, Type.BoolType) {
+                Type.BoolType
             } else {
                 bad_binary(op, lt, rt, at)
             }
         }
-        BinOp::OrOp => {
-            if type_eq(lt, Type::BoolType) and type_eq(rt, Type::BoolType) {
-                Type::BoolType
+        BinOp.OrOp => {
+            if type_eq(lt, Type.BoolType) and type_eq(rt, Type.BoolType) {
+                Type.BoolType
             } else {
                 bad_binary(op, lt, rt, at)
             }
@@ -1319,22 +1571,48 @@ fun binary_result(op: BinOp, lt: Type, rt: Type, at: Int) -> Type {
 }
 
 fun check_field(base: Expr, field: Ident, at: Int) -> HirExpr {
-    let base_hir = check_expr(base, TypeExpect::NoExpect);
+    match base.kind {
+        ExprKind.IdentExpr(name) => {
+            if lookup_local(name) < 0 {
+                let gindex = find_group(name);
+                if gindex >= 0 {
+                    let entry = list_get(sema.groups, gindex);
+                    let members = entry.members;
+                    let mindex = find_member(members, field.name);
+                    if mindex < 0 {
+                        error_at("group `" + name + "` has no member `" + field.name + "`", field.start);
+                        return error_hir_expr(at);
+                    }
+                    let member_ty = list_get(members, mindex).ty;
+                    return HirExpr {
+                        kind: HirExprKind.HGroupField(group_access_of(entry, mindex)),
+                        ty: member_ty,
+                        at: at,
+                    };
+                }
+                if find_enum(name) >= 0 {
+                    return check_variant_value(name, field.name, at);
+                }
+            }
+        }
+        _ => {}
+    }
+    let base_hir = check_expr(base, TypeExpect.NoExpect);
     match base_hir.ty {
-        Type::StructType(sname) => {
+        Type.StructType(sname) => {
             let sindex = find_struct(sname);
-            let fields = list_get(@sema::structs, sindex).fields;
+            let fields = list_get(sema.structs, sindex).fields;
             let findex = find_field(fields, field.name);
             if findex < 0 {
                 error_at("struct `" + sname + "` has no field `" + field.name + "`", field.start);
                 error_hir_expr(at)
             } else {
                 let field_ty = list_get(fields, findex).ty;
-                HirExpr { kind: HirExprKind::HField(base_hir, findex), ty: field_ty, at: at }
+                HirExpr { kind: HirExprKind.HField(base_hir, findex), ty: field_ty, at: at }
             }
         }
-        Type::NeverType => HirExpr { kind: HirExprKind::HField(base_hir, 0), ty: Type::NeverType, at: at },
-        Type::ErrorType => error_hir_expr(at),
+        Type.NeverType => HirExpr { kind: HirExprKind.HField(base_hir, 0), ty: Type.NeverType, at: at },
+        Type.ErrorType => error_hir_expr(at),
         _ => {
             error_at("type `" + type_name(base_hir.ty) + "` has no fields (cannot access `" + field.name + "`)", field.start);
             error_hir_expr(at)
@@ -1346,18 +1624,18 @@ fun check_struct_init(name: Ident, fields: List<FieldInit>, at: Int) -> HirExpr 
     let sindex = find_struct(name.name);
     if sindex < 0 {
         if find_enum(name.name) >= 0 {
-            error_at("unknown struct `" + name.name + "` (`" + name.name + "` is an enum; construct a variant with `" + name.name + "::Variant(...)`)", at);
+            error_at("unknown struct `" + name.name + "` (`" + name.name + "` is an enum; construct a variant with `" + name.name + ".Variant(...)`)", at);
         } else {
             error_at("unknown struct `" + name.name + "`", at);
         }
         var i = 0;
         while i < len(fields) {
-            let ignored = check_expr(list_get(fields, i).value, TypeExpect::NoExpect);
+            let ignored = check_expr(list_get(fields, i).value, TypeExpect.NoExpect);
             i = i + 1;
         }
         return error_hir_expr(at);
     }
-    let infos = list_get(@sema::structs, sindex).fields;
+    let infos = list_get(sema.structs, sindex).fields;
     var provided: List<Int> = list();
     var values: List<HirExpr> = list();
     var v0 = 0;
@@ -1370,15 +1648,15 @@ fun check_struct_init(name: Ident, fields: List<FieldInit>, at: Int) -> HirExpr 
         let init = list_get(fields, i);
         let findex = find_field(infos, init.name.name);
         if findex < 0 {
-            let ignored = check_expr(init.value, TypeExpect::NoExpect);
+            let ignored = check_expr(init.value, TypeExpect.NoExpect);
             error_at("struct `" + name.name + "` has no field `" + init.name.name + "`", init.name.start);
         } else if int_in(provided, findex) {
-            let ignored = check_expr(init.value, TypeExpect::NoExpect);
+            let ignored = check_expr(init.value, TypeExpect.NoExpect);
             error_at("field `" + init.name.name + "` specified more than once in initializer for struct `" + name.name + "`", init.name.start);
         } else {
             push(provided, findex);
             let field_ty = list_get(infos, findex).ty;
-            let value_hir = check_expr(init.value, TypeExpect::Expect(field_ty));
+            let value_hir = check_expr(init.value, TypeExpect.Expect(field_ty));
             list_set(values, findex, value_hir);
         }
         i = i + 1;
@@ -1399,8 +1677,8 @@ fun check_struct_init(name: Ident, fields: List<FieldInit>, at: Int) -> HirExpr 
         k = k + 1;
     }
     HirExpr {
-        kind: HirExprKind::HStructInit(sindex, hir_fields),
-        ty: Type::StructType(name.name),
+        kind: HirExprKind.HStructInit(sindex, hir_fields),
+        ty: Type.StructType(name.name),
         at: at,
     }
 }
@@ -1411,7 +1689,7 @@ fun check_variant_value(enum_name: String, variant: String, at: Int) -> HirExpr 
         error_at("unknown enum `" + enum_name + "`", at);
         return error_hir_expr(at);
     }
-    let variants = list_get(@sema::enums, eindex).variants;
+    let variants = list_get(sema.enums, eindex).variants;
     let vindex = find_variant(variants, variant);
     if vindex < 0 {
         error_at("enum `" + enum_name + "` has no variant `" + variant + "`", at);
@@ -1419,13 +1697,13 @@ fun check_variant_value(enum_name: String, variant: String, at: Int) -> HirExpr 
     }
     let arity = len(list_get(variants, vindex).fields);
     if arity != 0 {
-        error_at("enum variant `" + enum_name + "::" + variant + "` expects " + to_string(arity) + " field(s); construct it with `" + enum_name + "::" + variant + "(...)`", at);
+        error_at("enum variant `" + enum_name + "." + variant + "` expects " + to_string(arity) + " field(s); construct it with `" + enum_name + "." + variant + "(...)`", at);
         return error_hir_expr(at);
     }
     let no_args: List<HirExpr> = list();
     HirExpr {
-        kind: HirExprKind::HEnumInit(eindex, vindex, no_args),
-        ty: Type::EnumType(enum_name),
+        kind: HirExprKind.HEnumInit(eindex, vindex, no_args),
+        ty: Type.EnumType(enum_name),
         at: at,
     }
 }
@@ -1437,7 +1715,7 @@ fun check_variant_call(enum_name: String, variant: String, args: List<Expr>, at:
         error_at("unknown enum `" + enum_name + "`", at);
         return error_hir_expr(at);
     }
-    let variants = list_get(@sema::enums, eindex).variants;
+    let variants = list_get(sema.enums, eindex).variants;
     let vindex = find_variant(variants, variant);
     if vindex < 0 {
         check_args_plain(args);
@@ -1447,19 +1725,19 @@ fun check_variant_call(enum_name: String, variant: String, args: List<Expr>, at:
     let field_tys = list_get(variants, vindex).fields;
     if len(args) != len(field_tys) {
         check_args_plain(args);
-        error_at("enum variant `" + enum_name + "::" + variant + "` expects " + to_string(len(field_tys)) + " argument(s), found " + to_string(len(args)), at);
+        error_at("enum variant `" + enum_name + "." + variant + "` expects " + to_string(len(field_tys)) + " argument(s), found " + to_string(len(args)), at);
         return error_hir_expr(at);
     }
     var typed_args: List<HirExpr> = list();
     var i = 0;
     while i < len(args) {
-        let arg_hir = check_expr(list_get(args, i), TypeExpect::Expect(list_get(field_tys, i)));
+        let arg_hir = check_expr(list_get(args, i), TypeExpect.Expect(list_get(field_tys, i)));
         push(typed_args, arg_hir);
         i = i + 1;
     }
     HirExpr {
-        kind: HirExprKind::HEnumInit(eindex, vindex, typed_args),
-        ty: Type::EnumType(enum_name),
+        kind: HirExprKind.HEnumInit(eindex, vindex, typed_args),
+        ty: Type.EnumType(enum_name),
         at: at,
     }
 }
@@ -1468,7 +1746,7 @@ fun check_variant_call(enum_name: String, variant: String, args: List<Expr>, at:
 
 fun builtin_call(name: String, args: List<HirExpr>, ty: Type, at: Int) -> HirExpr {
     HirExpr {
-        kind: HirExprKind::HCall(CallTarget::BuiltinTarget(name), args),
+        kind: HirExprKind.HCall(CallTarget.BuiltinTarget(name), args),
         ty: ty,
         at: at,
     }
@@ -1476,7 +1754,7 @@ fun builtin_call(name: String, args: List<HirExpr>, ty: Type, at: Int) -> HirExp
 
 fun function_call(index: Int, args: List<HirExpr>, ty: Type, at: Int) -> HirExpr {
     HirExpr {
-        kind: HirExprKind::HCall(CallTarget::FunctionTarget(index), args),
+        kind: HirExprKind.HCall(CallTarget.FunctionTarget(index), args),
         ty: ty,
         at: at,
     }
@@ -1491,18 +1769,99 @@ fun single_arg_call(name: String, item: HirExpr, ty: Type, at: Int) -> HirExpr {
 fun check_args_plain(args: List<Expr>) {
     var i = 0;
     while i < len(args) {
-        let ignored = check_expr(list_get(args, i), TypeExpect::NoExpect);
+        let ignored = check_expr(list_get(args, i), TypeExpect.NoExpect);
         i = i + 1;
     }
 }
 
+fun check_struct_init_positional(name: String, name_start: Int, args: List<Expr>, at: Int) -> HirExpr {
+    let sindex = find_struct(name);
+    if sindex < 0 {
+        check_args_plain(args);
+        error_at("unknown struct `" + name + "`", name_start);
+        return error_hir_expr(at);
+    }
+    let infos = list_get(sema.structs, sindex).fields;
+    if len(args) != len(infos) {
+        check_args_plain(args);
+        error_at("struct `" + name + "` expects " + to_string(len(infos)) + " field(s), found " + to_string(len(args)) + " argument(s); construct it as `" + name + "(...)` in field order or `" + name + " {{ ... }}` by name", at);
+        return error_hir_expr(at);
+    }
+    var typed_fields: List<HirFieldValue> = list();
+    var i = 0;
+    while i < len(args) {
+        let field_ty = list_get(infos, i).ty;
+        let typed = check_expr(list_get(args, i), TypeExpect.Expect(field_ty));
+        push(typed_fields, HirFieldValue { field: i, value: typed });
+        i = i + 1;
+    }
+    HirExpr {
+        kind: HirExprKind.HStructInit(sindex, typed_fields),
+        ty: Type.StructType(name),
+        at: at,
+    }
+}
+
+fun method_resolved_name(name: String) -> String {
+    if name == "get" and find_func("get") < 0 {
+        return "list_get";
+    }
+    if name == "set" and find_func("set") < 0 {
+        return "list_set";
+    }
+    if name == "pop" and find_func("pop") < 0 {
+        return "list_pop";
+    }
+    name
+}
+
+fun check_method_call(receiver: Expr, method: Ident, args: List<Expr>, at: Int, expected: TypeExpect) -> HirExpr {
+    let resolved = method_resolved_name(method.name);
+    if not is_builtin_name(resolved) and find_func(resolved) < 0 {
+        let receiver_hir = check_expr(receiver, TypeExpect.NoExpect);
+        check_args_plain(args);
+        error_at("undefined method `" + method.name + "` on type `" + type_name(receiver_hir.ty) + "`; there is no function or builtin named `" + resolved + "`", at);
+        return error_hir_expr(at);
+    }
+    var all: List<Expr> = list();
+    push(all, receiver);
+    var i = 0;
+    while i < len(args) {
+        push(all, list_get(args, i));
+        i = i + 1;
+    }
+    check_named_call(resolved, all, at, expected)
+}
+
 fun check_call(callee: Expr, args: List<Expr>, at: Int, expected: TypeExpect) -> HirExpr {
     match callee.kind {
-        ExprKind::IdentExpr(name) => check_named_call(name, args, at, expected),
-        ExprKind::PathExpr(enum_name, variant) => check_variant_call(enum_name, variant, args, at),
+        ExprKind.IdentExpr(name) => {
+            if find_struct(name) >= 0 {
+                return check_struct_init_positional(name, callee.start, args, at);
+            }
+            if find_enum(name) >= 0 {
+                check_args_plain(args);
+                error_at("`" + name + "` is an enum and cannot be called (construct a variant with `" + name + ".Variant(...)`)", callee.start);
+                return error_hir_expr(at);
+            }
+            check_named_call(name, args, at, expected)
+        }
+        ExprKind.FieldExpr(base, field) => {
+            var enum_name = "";
+            match base.kind {
+                ExprKind.IdentExpr(name) => {
+                    enum_name = name;
+                }
+                _ => {}
+            }
+            if len(enum_name) > 0 and find_enum(enum_name) >= 0 {
+                return check_variant_call(enum_name, field.name, args, at);
+            }
+            check_method_call(base, field, args, at, expected)
+        }
         _ => {
             check_args_plain(args);
-            error_at("expression is not callable; only functions and enum variants can be called", callee.start);
+            error_at("expression is not callable; only functions, methods, structs, and enum variants can be called", callee.start);
             error_hir_expr(at)
         }
     }
@@ -1522,7 +1881,7 @@ fun check_named_call(name: String, args: List<Expr>, at: Int, expected: TypeExpe
         }
         return error_hir_expr(at);
     }
-    let sig = list_get(@sema::funcs, index);
+    let sig = list_get(sema.funcs, index);
     if len(args) != len(sig.params) {
         check_args_plain(args);
         error_at("function `" + name + "` expects " + to_string(len(sig.params)) + " argument(s), found " + to_string(len(args)), at);
@@ -1531,7 +1890,7 @@ fun check_named_call(name: String, args: List<Expr>, at: Int, expected: TypeExpe
     var typed_args: List<HirExpr> = list();
     var i = 0;
     while i < len(args) {
-        let arg_hir = check_expr(list_get(args, i), TypeExpect::Expect(list_get(sig.params, i)));
+        let arg_hir = check_expr(list_get(args, i), TypeExpect.Expect(list_get(sig.params, i)));
         push(typed_args, arg_hir);
         i = i + 1;
     }
@@ -1548,11 +1907,11 @@ fun arity_ok(name: String, args: List<Expr>, wanted: Int, at: Int) -> Bool {
 }
 
 fun check_arg(args: List<Expr>, index: Int, expected: Type) -> HirExpr {
-    check_expr(list_get(args, index), TypeExpect::Expect(expected))
+    check_expr(list_get(args, index), TypeExpect.Expect(expected))
 }
 
 fun check_arg_any(args: List<Expr>, index: Int) -> HirExpr {
-    check_expr(list_get(args, index), TypeExpect::NoExpect)
+    check_expr(list_get(args, index), TypeExpect.NoExpect)
 }
 
 fun single_type(t: Type) -> List<Type> {
@@ -1600,7 +1959,7 @@ fun check_fixed(name: String, args: List<Expr>, at: Int, arg_types: List<Type>, 
         return error_hir_expr(at);
     }
     let ty = if diverges {
-        Type::NeverType
+        Type.NeverType
     } else {
         ret
     };
@@ -1617,9 +1976,9 @@ fun check_print_like(name: String, args: List<Expr>, at: Int) -> HirExpr {
         return error_hir_expr(at);
     }
     let ty = if is_never_type(arg_hir.ty) {
-        Type::NeverType
+        Type.NeverType
     } else {
-        Type::UnitType
+        Type.UnitType
     };
     single_arg_call(name, arg_hir, ty, at)
 }
@@ -1634,9 +1993,9 @@ fun check_to_string(args: List<Expr>, at: Int) -> HirExpr {
         return error_hir_expr(at);
     }
     let ty = if is_never_type(arg_hir.ty) {
-        Type::NeverType
+        Type.NeverType
     } else {
-        Type::StringType
+        Type.StringType
     };
     single_arg_call("to_string", arg_hir, ty, at)
 }
@@ -1647,10 +2006,10 @@ fun check_len(args: List<Expr>, at: Int) -> HirExpr {
     }
     let arg_hir = check_arg_any(args, 0);
     match arg_hir.ty {
-        Type::StringType => single_arg_call("len", arg_hir, Type::IntType, at),
-        Type::ListType(_) => single_arg_call("len", arg_hir, Type::IntType, at),
-        Type::ErrorType => error_hir_expr(at),
-        Type::NeverType => single_arg_call("len", arg_hir, Type::NeverType, at),
+        Type.StringType => single_arg_call("len", arg_hir, Type.IntType, at),
+        Type.ListType(_) => single_arg_call("len", arg_hir, Type.IntType, at),
+        Type.ErrorType => error_hir_expr(at),
+        Type.NeverType => single_arg_call("len", arg_hir, Type.NeverType, at),
         _ => {
             error_at("`len` expects a String or List, found `" + type_name(arg_hir.ty) + "`", list_get(args, 0).start);
             error_hir_expr(at)
@@ -1663,18 +2022,18 @@ fun check_list_new(args: List<Expr>, at: Int, expected: TypeExpect) -> HirExpr {
         return error_hir_expr(at);
     }
     match expected {
-        TypeExpect::Expect(want) => match want {
-            Type::ListType(elem) => {
+        TypeExpect.Expect(want) => match want {
+            Type.ListType(elem) => {
                 let no_args: List<HirExpr> = list();
-                builtin_call("list", no_args, Type::ListType(elem), at)
+                builtin_call("list", no_args, Type.ListType(elem), at)
             }
-            Type::ErrorType => error_hir_expr(at),
+            Type.ErrorType => error_hir_expr(at),
             _ => {
                 error_at("cannot infer the element type of `list()`; add a type annotation like `let xs: List<Int> = list();`", at);
                 error_hir_expr(at)
             }
         },
-        TypeExpect::NoExpect => {
+        TypeExpect.NoExpect => {
             error_at("cannot infer the element type of `list()`; add a type annotation like `let xs: List<Int> = list();`", at);
             error_hir_expr(at)
         }
@@ -1687,19 +2046,19 @@ fun check_push(args: List<Expr>, at: Int) -> HirExpr {
     }
     let list_hir = check_arg_any(args, 0);
     match list_hir.ty {
-        Type::ListType(elem) => {
+        Type.ListType(elem) => {
             let value_hir = check_arg(args, 1, elem);
             let ty = if is_never_type(list_hir.ty) or is_never_type(value_hir.ty) {
-                Type::NeverType
+                Type.NeverType
             } else {
-                Type::UnitType
+                Type.UnitType
             };
             var typed_args: List<HirExpr> = list();
             push(typed_args, list_hir);
             push(typed_args, value_hir);
             builtin_call("push", typed_args, ty, at)
         }
-        Type::ErrorType => {
+        Type.ErrorType => {
             let ignored = check_arg_any(args, 1);
             error_hir_expr(at)
         }
@@ -1717,10 +2076,10 @@ fun check_list_get(args: List<Expr>, at: Int) -> HirExpr {
     }
     let list_hir = check_arg_any(args, 0);
     match list_hir.ty {
-        Type::ListType(elem) => {
-            let index_hir = check_arg(args, 1, Type::IntType);
+        Type.ListType(elem) => {
+            let index_hir = check_arg(args, 1, Type.IntType);
             let ty = if is_never_type(list_hir.ty) or is_never_type(index_hir.ty) {
-                Type::NeverType
+                Type.NeverType
             } else {
                 elem
             };
@@ -1729,7 +2088,7 @@ fun check_list_get(args: List<Expr>, at: Int) -> HirExpr {
             push(typed_args, index_hir);
             builtin_call("list_get", typed_args, ty, at)
         }
-        Type::ErrorType => {
+        Type.ErrorType => {
             let ignored = check_arg_any(args, 1);
             error_hir_expr(at)
         }
@@ -1747,9 +2106,9 @@ fun check_list_pop(args: List<Expr>, at: Int) -> HirExpr {
     }
     let list_hir = check_arg_any(args, 0);
     match list_hir.ty {
-        Type::ListType(elem) => single_arg_call("list_pop", list_hir, elem, at),
-        Type::ErrorType => error_hir_expr(at),
-        Type::NeverType => single_arg_call("list_pop", list_hir, Type::NeverType, at),
+        Type.ListType(elem) => single_arg_call("list_pop", list_hir, elem, at),
+        Type.ErrorType => error_hir_expr(at),
+        Type.NeverType => single_arg_call("list_pop", list_hir, Type.NeverType, at),
         _ => {
             error_at("`list_pop` expects a List as its first argument, found `" + type_name(list_hir.ty) + "`", list_get(args, 0).start);
             error_hir_expr(at)
@@ -1763,13 +2122,13 @@ fun check_list_set(args: List<Expr>, at: Int) -> HirExpr {
     }
     let list_hir = check_arg_any(args, 0);
     match list_hir.ty {
-        Type::ListType(elem) => {
-            let index_hir = check_arg(args, 1, Type::IntType);
+        Type.ListType(elem) => {
+            let index_hir = check_arg(args, 1, Type.IntType);
             let value_hir = check_arg(args, 2, elem);
             let ty = if is_never_type(list_hir.ty) or is_never_type(index_hir.ty) or is_never_type(value_hir.ty) {
-                Type::NeverType
+                Type.NeverType
             } else {
-                Type::UnitType
+                Type.UnitType
             };
             var typed_args: List<HirExpr> = list();
             push(typed_args, list_hir);
@@ -1777,7 +2136,7 @@ fun check_list_set(args: List<Expr>, at: Int) -> HirExpr {
             push(typed_args, value_hir);
             builtin_call("list_set", typed_args, ty, at)
         }
-        Type::ErrorType => {
+        Type.ErrorType => {
             let ignored_index = check_arg_any(args, 1);
             let ignored_value = check_arg_any(args, 2);
             error_hir_expr(at)
@@ -1793,8 +2152,8 @@ fun check_list_set(args: List<Expr>, at: Int) -> HirExpr {
 
 fun check_join(args: List<Expr>, at: Int) -> HirExpr {
     let arg_types: List<Type> = list();
-    push(arg_types, Type::ListType(Type::StringType));
-    check_fixed("join", args, at, arg_types, Type::StringType)
+    push(arg_types, Type.ListType(Type.StringType));
+    check_fixed("join", args, at, arg_types, Type.StringType)
 }
 
 fun check_addr_of(args: List<Expr>, at: Int) -> HirExpr {
@@ -1806,9 +2165,9 @@ fun check_addr_of(args: List<Expr>, at: Int) -> HirExpr {
         return error_hir_expr(at);
     }
     let ty = if is_never_type(arg_hir.ty) {
-        Type::NeverType
+        Type.NeverType
     } else {
-        Type::IntType
+        Type.IntType
     };
     single_arg_call("__veyr_addr_of", arg_hir, ty, at)
 }
@@ -1817,7 +2176,7 @@ fun int_args(n: Int) -> List<Type> {
     let items: List<Type> = list();
     var i = 0;
     while i < n {
-        push(items, Type::IntType);
+        push(items, Type.IntType);
         i = i + 1;
     }
     items
@@ -1828,34 +2187,34 @@ fun check_internal_builtin(name: String, args: List<Expr>, at: Int) -> HirExpr {
         return check_addr_of(args, at);
     }
     if name == "__veyr_str_from_addr" {
-        return check_fixed(name, args, at, single_type(Type::IntType), Type::StringType);
+        return check_fixed(name, args, at, single_type(Type.IntType), Type.StringType);
     }
     if name == "__veyr_list_from_addr" {
-        return check_fixed(name, args, at, single_type(Type::IntType), Type::ListType(Type::IntType));
+        return check_fixed(name, args, at, single_type(Type.IntType), Type.ListType(Type.IntType));
     }
     if name == "__veyr_f64_from_bits" {
-        return check_fixed(name, args, at, single_type(Type::IntType), Type::FloatType);
+        return check_fixed(name, args, at, single_type(Type.IntType), Type.FloatType);
     }
     if name == "__veyr_f64_bits" or name == "__veyr_f64_to_i64" {
-        return check_fixed(name, args, at, single_type(Type::FloatType), Type::IntType);
+        return check_fixed(name, args, at, single_type(Type.FloatType), Type.IntType);
     }
     if name == "__veyr_store8" or name == "__veyr_store64" {
-        return check_fixed(name, args, at, two_types(Type::IntType, Type::IntType), Type::UnitType);
+        return check_fixed(name, args, at, two_types(Type.IntType, Type.IntType), Type.UnitType);
     }
     if name == "__veyr_load8" or name == "__veyr_load64" {
-        return check_fixed(name, args, at, single_type(Type::IntType), Type::IntType);
+        return check_fixed(name, args, at, single_type(Type.IntType), Type.IntType);
     }
     if name == "__veyr_sp" or name == "__veyr_boot_sp" or name == "__veyr_boot_argc"
         or name == "__veyr_boot_argv" or name == "__veyr_boot_envp" or name == "__veyr_state_addr" {
-        return check_fixed(name, args, at, list(), Type::IntType);
+        return check_fixed(name, args, at, list(), Type.IntType);
     }
     if name == "__veyr_syscall6" {
-        return check_fixed(name, args, at, int_args(7), Type::IntType);
+        return check_fixed(name, args, at, int_args(7), Type.IntType);
     }
     if name == "__veyr_bit_and" or name == "__veyr_bit_or" or name == "__veyr_bit_xor"
         or name == "__veyr_shl" or name == "__veyr_ushr" or name == "__veyr_sar"
         or name == "__veyr_state_addr" {
-        return check_fixed(name, args, at, two_types(Type::IntType, Type::IntType), Type::IntType);
+        return check_fixed(name, args, at, two_types(Type.IntType, Type.IntType), Type.IntType);
     }
     error_hir_expr(at)
 }
@@ -1869,16 +2228,16 @@ fun check_builtin_call(name: String, args: List<Expr>, at: Int, expected: TypeEx
         "println" => check_print_like("println", args, at),
         "len" => check_len(args, at),
         "to_string" => check_to_string(args, at),
-        "to_float" => check_fixed("to_float", args, at, single_type(Type::IntType), Type::FloatType),
-        "panic" => check_fixed("panic", args, at, single_type(Type::StringType), Type::NeverType),
-        "assert" => check_fixed("assert", args, at, single_type(Type::BoolType), Type::UnitType),
-        "read_file" => check_fixed("read_file", args, at, single_type(Type::StringType), Type::StringType),
-        "write_file" => check_fixed("write_file", args, at, two_types(Type::StringType, Type::StringType), Type::UnitType),
-        "arg_count" => check_fixed("arg_count", args, at, list(), Type::IntType),
-        "arg" => check_fixed("arg", args, at, single_type(Type::IntType), Type::StringType),
-        "byte_at" => check_fixed("byte_at", args, at, two_types(Type::StringType, Type::IntType), Type::IntType),
-        "slice" => check_fixed("slice", args, at, three_types(Type::StringType, Type::IntType, Type::IntType), Type::StringType),
-        "byte_to_string" => check_fixed("byte_to_string", args, at, single_type(Type::IntType), Type::StringType),
+        "to_float" => check_fixed("to_float", args, at, single_type(Type.IntType), Type.FloatType),
+        "panic" => check_fixed("panic", args, at, single_type(Type.StringType), Type.NeverType),
+        "assert" => check_fixed("assert", args, at, single_type(Type.BoolType), Type.UnitType),
+        "read_file" => check_fixed("read_file", args, at, single_type(Type.StringType), Type.StringType),
+        "write_file" => check_fixed("write_file", args, at, two_types(Type.StringType, Type.StringType), Type.UnitType),
+        "arg_count" => check_fixed("arg_count", args, at, list(), Type.IntType),
+        "arg" => check_fixed("arg", args, at, single_type(Type.IntType), Type.StringType),
+        "byte_at" => check_fixed("byte_at", args, at, two_types(Type.StringType, Type.IntType), Type.IntType),
+        "slice" => check_fixed("slice", args, at, three_types(Type.StringType, Type.IntType, Type.IntType), Type.StringType),
+        "byte_to_string" => check_fixed("byte_to_string", args, at, single_type(Type.IntType), Type.StringType),
         "list" => check_list_new(args, at, expected),
         "push" => check_push(args, at),
         "list_get" => check_list_get(args, at),
@@ -1901,59 +2260,59 @@ fun mismatch_pattern(expected: Type, found: Type, at: Int) {
 fun check_pattern_list_any(fields: List<Pattern>) {
     var i = 0;
     while i < len(fields) {
-        let ignored = check_pattern(list_get(fields, i), Type::ErrorType);
+        let ignored = check_pattern(list_get(fields, i), Type.ErrorType);
         i = i + 1;
     }
 }
 
 fun check_pattern(pattern: Pattern, expected: Type) -> HirPat {
     match pattern.kind {
-        PatternKind::WildcardPat => HirPat { kind: HirPatKind::HWildPat, ty: expected, at: pattern.start },
-        PatternKind::BindingPat(name) => {
+        PatternKind.WildcardPat => HirPat { kind: HirPatKind.HWildPat, ty: expected, at: pattern.start },
+        PatternKind.BindingPat(name) => {
             if local_in_scope(name) >= 0 {
                 error_at("identifier `" + name + "` is bound more than once in this pattern", pattern.start);
             }
             let id = add_local(name, expected, false, pattern.start);
-            HirPat { kind: HirPatKind::HBindingPat(id), ty: expected, at: pattern.start }
+            HirPat { kind: HirPatKind.HBindingPat(id), ty: expected, at: pattern.start }
         }
-        PatternKind::IntPat(value) => {
-            mismatch_pattern(expected, Type::IntType, pattern.start);
-            HirPat { kind: HirPatKind::HIntPat(value), ty: Type::IntType, at: pattern.start }
+        PatternKind.IntPat(value) => {
+            mismatch_pattern(expected, Type.IntType, pattern.start);
+            HirPat { kind: HirPatKind.HIntPat(value), ty: Type.IntType, at: pattern.start }
         }
-        PatternKind::FloatPat(value) => {
-            mismatch_pattern(expected, Type::FloatType, pattern.start);
-            HirPat { kind: HirPatKind::HFloatPat(value), ty: Type::FloatType, at: pattern.start }
+        PatternKind.FloatPat(value) => {
+            mismatch_pattern(expected, Type.FloatType, pattern.start);
+            HirPat { kind: HirPatKind.HFloatPat(value), ty: Type.FloatType, at: pattern.start }
         }
-        PatternKind::BoolPat(value) => {
-            mismatch_pattern(expected, Type::BoolType, pattern.start);
-            HirPat { kind: HirPatKind::HBoolPat(value), ty: Type::BoolType, at: pattern.start }
+        PatternKind.BoolPat(value) => {
+            mismatch_pattern(expected, Type.BoolType, pattern.start);
+            HirPat { kind: HirPatKind.HBoolPat(value), ty: Type.BoolType, at: pattern.start }
         }
-        PatternKind::StringPat(value) => {
-            mismatch_pattern(expected, Type::StringType, pattern.start);
-            HirPat { kind: HirPatKind::HStringPat(value), ty: Type::StringType, at: pattern.start }
+        PatternKind.StringPat(value) => {
+            mismatch_pattern(expected, Type.StringType, pattern.start);
+            HirPat { kind: HirPatKind.HStringPat(value), ty: Type.StringType, at: pattern.start }
         }
-        PatternKind::UnitPat => {
-            mismatch_pattern(expected, Type::UnitType, pattern.start);
-            HirPat { kind: HirPatKind::HUnitPat, ty: Type::UnitType, at: pattern.start }
+        PatternKind.UnitPat => {
+            mismatch_pattern(expected, Type.UnitType, pattern.start);
+            HirPat { kind: HirPatKind.HUnitPat, ty: Type.UnitType, at: pattern.start }
         }
-        PatternKind::EnumPat(enum_name, variant, fields) => {
+        PatternKind.EnumPat(enum_name, variant, fields) => {
             let eindex = find_enum(enum_name);
             if eindex < 0 {
                 error_at("unknown enum `" + enum_name + "` in pattern", pattern.start);
                 check_pattern_list_any(fields);
-                return HirPat { kind: HirPatKind::HErrorPat, ty: Type::ErrorType, at: pattern.start };
+                return HirPat { kind: HirPatKind.HErrorPat, ty: Type.ErrorType, at: pattern.start };
             }
-            mismatch_pattern(expected, Type::EnumType(enum_name), pattern.start);
-            let variants = list_get(@sema::enums, eindex).variants;
+            mismatch_pattern(expected, Type.EnumType(enum_name), pattern.start);
+            let variants = list_get(sema.enums, eindex).variants;
             let vindex = find_variant(variants, variant);
             if vindex < 0 {
                 error_at("enum `" + enum_name + "` has no variant `" + variant + "`", pattern.start);
                 check_pattern_list_any(fields);
-                return HirPat { kind: HirPatKind::HErrorPat, ty: Type::ErrorType, at: pattern.start };
+                return HirPat { kind: HirPatKind.HErrorPat, ty: Type.ErrorType, at: pattern.start };
             }
             let field_tys = list_get(variants, vindex).fields;
             if len(fields) != len(field_tys) {
-                error_at("enum variant `" + enum_name + "::" + variant + "` has " + to_string(len(field_tys)) + " field(s), but the pattern has " + to_string(len(fields)), pattern.start);
+                error_at("enum variant `" + enum_name + "." + variant + "` has " + to_string(len(field_tys)) + " field(s), but the pattern has " + to_string(len(fields)), pattern.start);
             }
             var typed_fields: List<HirPat> = list();
             var i = 0;
@@ -1961,36 +2320,36 @@ fun check_pattern(pattern: Pattern, expected: Type) -> HirPat {
                 let field_ty = if i < len(field_tys) {
                     list_get(field_tys, i)
                 } else {
-                    Type::ErrorType
+                    Type.ErrorType
                 };
                 let field_pat = check_pattern(list_get(fields, i), field_ty);
                 push(typed_fields, field_pat);
                 i = i + 1;
             }
             HirPat {
-                kind: HirPatKind::HEnumPat(eindex, vindex, typed_fields),
-                ty: Type::EnumType(enum_name),
+                kind: HirPatKind.HEnumPat(eindex, vindex, typed_fields),
+                ty: Type.EnumType(enum_name),
                 at: pattern.start,
             }
         }
-        PatternKind::StructPat(name, fields) => {
+        PatternKind.StructPat(name, fields) => {
             let sindex = find_struct(name);
             if sindex < 0 {
                 error_at("unknown struct `" + name + "` in pattern", pattern.start);
                 var k = 0;
                 while k < len(fields) {
-                    let ignored = check_pattern(list_get(fields, k).pattern, Type::ErrorType);
+                    let ignored = check_pattern(list_get(fields, k).pattern, Type.ErrorType);
                     k = k + 1;
                 }
-                return HirPat { kind: HirPatKind::HErrorPat, ty: Type::ErrorType, at: pattern.start };
+                return HirPat { kind: HirPatKind.HErrorPat, ty: Type.ErrorType, at: pattern.start };
             }
-            mismatch_pattern(expected, Type::StructType(name), pattern.start);
-            let infos = list_get(@sema::structs, sindex).fields;
+            mismatch_pattern(expected, Type.StructType(name), pattern.start);
+            let infos = list_get(sema.structs, sindex).fields;
             var provided: List<Int> = list();
             var slot_pats: List<HirPat> = list();
             var s0 = 0;
             while s0 < len(infos) {
-                push(slot_pats, HirPat { kind: HirPatKind::HErrorPat, ty: Type::ErrorType, at: pattern.start });
+                push(slot_pats, HirPat { kind: HirPatKind.HErrorPat, ty: Type.ErrorType, at: pattern.start });
                 s0 = s0 + 1;
             }
             var i = 0;
@@ -1999,7 +2358,7 @@ fun check_pattern(pattern: Pattern, expected: Type) -> HirPat {
                 let findex = find_field(infos, pf.name.name);
                 if findex < 0 {
                     error_at("struct `" + name + "` has no field `" + pf.name.name + "`", pf.name.start);
-                    let ignored = check_pattern(pf.pattern, Type::ErrorType);
+                    let ignored = check_pattern(pf.pattern, Type.ErrorType);
                 } else if int_in(provided, findex) {
                     error_at("field `" + pf.name.name + "` bound more than once in pattern for struct `" + name + "`", pf.name.start);
                     let ignored = check_pattern(pf.pattern, list_get(infos, findex).ty);
@@ -2018,12 +2377,12 @@ fun check_pattern(pattern: Pattern, expected: Type) -> HirPat {
                 j = j + 1;
             }
             HirPat {
-                kind: HirPatKind::HStructPat(sindex, slot_pats),
-                ty: Type::StructType(name),
+                kind: HirPatKind.HStructPat(sindex, slot_pats),
+                ty: Type.StructType(name),
                 at: pattern.start,
             }
         }
-        PatternKind::ErrorPat => HirPat { kind: HirPatKind::HErrorPat, ty: Type::ErrorType, at: pattern.start },
+        PatternKind.ErrorPat => HirPat { kind: HirPatKind.HErrorPat, ty: Type.ErrorType, at: pattern.start },
     }
 }
 
@@ -2074,18 +2433,18 @@ fun cov_find_pattern_field(fields: List<PatternField>, name: String) -> Int {
 
 fun pattern_to_cov(pattern: Pattern) -> CovPat {
     match pattern.kind {
-        PatternKind::WildcardPat => CovPat::WildCov,
-        PatternKind::BindingPat(_) => CovPat::WildCov,
-        PatternKind::IntPat(value) => CovPat::IntCov(value),
-        PatternKind::FloatPat(value) => CovPat::FloatCov(value),
-        PatternKind::BoolPat(value) => CovPat::BoolCov(value),
-        PatternKind::StringPat(value) => CovPat::StringCov(value),
-        PatternKind::UnitPat => CovPat::UnitCov,
-        PatternKind::EnumPat(enum_name, variant, fields) => {
+        PatternKind.WildcardPat => CovPat.WildCov,
+        PatternKind.BindingPat(_) => CovPat.WildCov,
+        PatternKind.IntPat(value) => CovPat.IntCov(value),
+        PatternKind.FloatPat(value) => CovPat.FloatCov(value),
+        PatternKind.BoolPat(value) => CovPat.BoolCov(value),
+        PatternKind.StringPat(value) => CovPat.StringCov(value),
+        PatternKind.UnitPat => CovPat.UnitCov,
+        PatternKind.EnumPat(enum_name, variant, fields) => {
             let eindex = find_enum(enum_name);
             var vindex = -1;
             if eindex >= 0 {
-                vindex = find_variant(list_get(@sema::enums, eindex).variants, variant);
+                vindex = find_variant(list_get(sema.enums, eindex).variants, variant);
             }
             let cov_fields: List<CovPat> = list();
             var i = 0;
@@ -2093,35 +2452,35 @@ fun pattern_to_cov(pattern: Pattern) -> CovPat {
                 push(cov_fields, pattern_to_cov(list_get(fields, i)));
                 i = i + 1;
             }
-            CovPat::VariantCov(enum_name, vindex, cov_fields)
+            CovPat.VariantCov(enum_name, vindex, cov_fields)
         }
-        PatternKind::StructPat(name, fields) => {
+        PatternKind.StructPat(name, fields) => {
             let sindex = find_struct(name);
             let cov_fields: List<CovPat> = list();
             if sindex < 0 {
-                push(cov_fields, CovPat::WildCov);
+                push(cov_fields, CovPat.WildCov);
             } else {
-                let infos = list_get(@sema::structs, sindex).fields;
+                let infos = list_get(sema.structs, sindex).fields;
                 var i = 0;
                 while i < len(infos) {
                     let pindex = cov_find_pattern_field(fields, list_get(infos, i).name);
                     if pindex >= 0 {
                         push(cov_fields, pattern_to_cov(list_get(fields, pindex).pattern));
                     } else {
-                        push(cov_fields, CovPat::WildCov);
+                        push(cov_fields, CovPat.WildCov);
                     }
                     i = i + 1;
                 }
             }
-            CovPat::StructCov(name, cov_fields)
+            CovPat.StructCov(name, cov_fields)
         }
-        PatternKind::ErrorPat => CovPat::WildCov,
+        PatternKind.ErrorPat => CovPat.WildCov,
     }
 }
 
 fun cov_is_wild(pat: CovPat) -> Bool {
     match pat {
-        CovPat::WildCov => true,
+        CovPat.WildCov => true,
         _ => false,
     }
 }
@@ -2139,15 +2498,15 @@ fun list_type_in(items: List<Type>, ty: Type) -> Bool {
 
 fun is_inhabited(ty: Type, visiting: List<String>) -> Bool {
     match ty {
-        Type::IntType => true,
-        Type::FloatType => true,
-        Type::BoolType => true,
-        Type::StringType => true,
-        Type::UnitType => true,
-        Type::ListType(_) => true,
-        Type::ErrorType => false,
-        Type::NeverType => false,
-        Type::StructType(name) => {
+        Type.IntType => true,
+        Type.FloatType => true,
+        Type.BoolType => true,
+        Type.StringType => true,
+        Type.UnitType => true,
+        Type.ListType(_) => true,
+        Type.ErrorType => false,
+        Type.NeverType => false,
+        Type.StructType(name) => {
             let key = "s:" + name;
             if string_in(visiting, key) {
                 return false;
@@ -2157,7 +2516,7 @@ fun is_inhabited(ty: Type, visiting: List<String>) -> Bool {
                 return false;
             }
             push(visiting, key);
-            let infos = list_get(@sema::structs, sindex).fields;
+            let infos = list_get(sema.structs, sindex).fields;
             var ok = true;
             var i = 0;
             while i < len(infos) {
@@ -2170,7 +2529,7 @@ fun is_inhabited(ty: Type, visiting: List<String>) -> Bool {
             let _popped = list_pop(visiting);
             ok
         }
-        Type::EnumType(name) => {
+        Type.EnumType(name) => {
             let key = "e:" + name;
             if string_in(visiting, key) {
                 return false;
@@ -2180,7 +2539,7 @@ fun is_inhabited(ty: Type, visiting: List<String>) -> Bool {
                 return false;
             }
             push(visiting, key);
-            let variants = list_get(@sema::enums, eindex).variants;
+            let variants = list_get(sema.enums, eindex).variants;
             var ok = false;
             var v = 0;
             while v < len(variants) {
@@ -2208,23 +2567,23 @@ fun is_inhabited(ty: Type, visiting: List<String>) -> Bool {
 
 fun finite_ctors(ty: Type) -> CtorListOpt {
     match ty {
-        Type::BoolType => {
+        Type.BoolType => {
             let ctors: List<CtorEntry> = list();
-            push(ctors, CtorEntry { ctor: CovCtor::BoolCtor(true), arg_types: list() });
-            push(ctors, CtorEntry { ctor: CovCtor::BoolCtor(false), arg_types: list() });
-            CtorListOpt::SomeCtors(ctors)
+            push(ctors, CtorEntry { ctor: CovCtor.BoolCtor(true), arg_types: list() });
+            push(ctors, CtorEntry { ctor: CovCtor.BoolCtor(false), arg_types: list() });
+            CtorListOpt.SomeCtors(ctors)
         }
-        Type::UnitType => {
+        Type.UnitType => {
             let ctors: List<CtorEntry> = list();
-            push(ctors, CtorEntry { ctor: CovCtor::UnitCtor, arg_types: list() });
-            CtorListOpt::SomeCtors(ctors)
+            push(ctors, CtorEntry { ctor: CovCtor.UnitCtor, arg_types: list() });
+            CtorListOpt.SomeCtors(ctors)
         }
-        Type::StructType(name) => {
+        Type.StructType(name) => {
             let sindex = find_struct(name);
             if sindex < 0 {
-                return CtorListOpt::NoFiniteCtors;
+                return CtorListOpt.NoFiniteCtors;
             }
-            let infos = list_get(@sema::structs, sindex).fields;
+            let infos = list_get(sema.structs, sindex).fields;
             let arg_types: List<Type> = list();
             var i = 0;
             while i < len(infos) {
@@ -2232,15 +2591,15 @@ fun finite_ctors(ty: Type) -> CtorListOpt {
                 i = i + 1;
             }
             let ctors: List<CtorEntry> = list();
-            push(ctors, CtorEntry { ctor: CovCtor::StructCtor(name), arg_types: arg_types });
-            CtorListOpt::SomeCtors(ctors)
+            push(ctors, CtorEntry { ctor: CovCtor.StructCtor(name), arg_types: arg_types });
+            CtorListOpt.SomeCtors(ctors)
         }
-        Type::EnumType(name) => {
+        Type.EnumType(name) => {
             let eindex = find_enum(name);
             if eindex < 0 {
-                return CtorListOpt::NoFiniteCtors;
+                return CtorListOpt.NoFiniteCtors;
             }
-            let variants = list_get(@sema::enums, eindex).variants;
+            let variants = list_get(sema.enums, eindex).variants;
             let ctors: List<CtorEntry> = list();
             var v = 0;
             while v < len(variants) {
@@ -2251,12 +2610,12 @@ fun finite_ctors(ty: Type) -> CtorListOpt {
                     push(arg_types, list_get(fields, f));
                     f = f + 1;
                 }
-                push(ctors, CtorEntry { ctor: CovCtor::VariantCtor(name, v), arg_types: arg_types });
+                push(ctors, CtorEntry { ctor: CovCtor.VariantCtor(name, v), arg_types: arg_types });
                 v = v + 1;
             }
-            CtorListOpt::SomeCtors(ctors)
+            CtorListOpt.SomeCtors(ctors)
         }
-        _ => CtorListOpt::NoFiniteCtors,
+        _ => CtorListOpt.NoFiniteCtors,
     }
 }
 
@@ -2287,7 +2646,7 @@ fun cov_pad_args(args: List<CovPat>, arity: Int) -> List<CovPat> {
         if i < len(args) {
             push(out, list_get(args, i));
         } else {
-            push(out, CovPat::WildCov);
+            push(out, CovPat.WildCov);
         }
         i = i + 1;
     }
@@ -2301,7 +2660,7 @@ fun type_pad_args(args: List<Type>, arity: Int) -> List<Type> {
         if i < len(args) {
             push(out, list_get(args, i));
         } else {
-            push(out, Type::ErrorType);
+            push(out, Type.ErrorType);
         }
         i = i + 1;
     }
@@ -2342,7 +2701,7 @@ fun cov_wild_row(arity: Int, rest: List<CovPat>) -> List<CovPat> {
     let out: List<CovPat> = list();
     var i = 0;
     while i < arity {
-        push(out, CovPat::WildCov);
+        push(out, CovPat.WildCov);
         i = i + 1;
     }
     var j = 0;
@@ -2364,25 +2723,25 @@ fun specialize_ctor(matrix: List<CovRow>, ctor: CovCtor, arity: Int) -> List<Cov
             var matched = false;
             var args: List<CovPat> = list();
             match head {
-                CovPat::WildCov => {
+                CovPat.WildCov => {
                     matched = true;
                 }
-                CovPat::BoolCov(b) => match ctor {
-                    CovCtor::BoolCtor(cb) => {
+                CovPat.BoolCov(b) => match ctor {
+                    CovCtor.BoolCtor(cb) => {
                         if b == cb {
                             matched = true;
                         }
                     }
                     _ => {}
                 },
-                CovPat::UnitCov => match ctor {
-                    CovCtor::UnitCtor => {
+                CovPat.UnitCov => match ctor {
+                    CovCtor.UnitCtor => {
                         matched = true;
                     }
                     _ => {}
                 },
-                CovPat::StructCov(name, fields) => match ctor {
-                    CovCtor::StructCtor(cname) => {
+                CovPat.StructCov(name, fields) => match ctor {
+                    CovCtor.StructCtor(cname) => {
                         if name == cname {
                             matched = true;
                             args = fields;
@@ -2390,8 +2749,8 @@ fun specialize_ctor(matrix: List<CovRow>, ctor: CovCtor, arity: Int) -> List<Cov
                     }
                     _ => {}
                 },
-                CovPat::VariantCov(ename, vidx, fields) => match ctor {
-                    CovCtor::VariantCtor(cename, cvidx) => {
+                CovPat.VariantCov(ename, vidx, fields) => match ctor {
+                    CovCtor.VariantCtor(cename, cvidx) => {
                         if ename == cename and vidx == cvidx {
                             matched = true;
                             args = fields;
@@ -2416,16 +2775,16 @@ fun cov_literal_matches(head: CovPat, lit: CovPat) -> Bool {
         return true;
     }
     match head {
-        CovPat::IntCov(a) => match lit {
-            CovPat::IntCov(b) => a == b,
+        CovPat.IntCov(a) => match lit {
+            CovPat.IntCov(b) => a == b,
             _ => false,
         },
-        CovPat::FloatCov(a) => match lit {
-            CovPat::FloatCov(b) => a == b,
+        CovPat.FloatCov(a) => match lit {
+            CovPat.FloatCov(b) => a == b,
             _ => false,
         },
-        CovPat::StringCov(a) => match lit {
-            CovPat::StringCov(b) => a == b,
+        CovPat.StringCov(a) => match lit {
+            CovPat.StringCov(b) => a == b,
             _ => false,
         },
         _ => false,
@@ -2494,12 +2853,12 @@ fun matrix_default_wild(matrix: List<CovRow>) -> List<CovRow> {
 fun cov_ctor_arg_types(ctor: CovCtor) -> List<Type> {
     let out: List<Type> = list();
     match ctor {
-        CovCtor::BoolCtor(_) => {}
-        CovCtor::UnitCtor => {}
-        CovCtor::StructCtor(name) => {
+        CovCtor.BoolCtor(_) => {}
+        CovCtor.UnitCtor => {}
+        CovCtor.StructCtor(name) => {
             let sindex = find_struct(name);
             if sindex >= 0 {
-                let infos = list_get(@sema::structs, sindex).fields;
+                let infos = list_get(sema.structs, sindex).fields;
                 var i = 0;
                 while i < len(infos) {
                     push(out, list_get(infos, i).ty);
@@ -2507,10 +2866,10 @@ fun cov_ctor_arg_types(ctor: CovCtor) -> List<Type> {
                 }
             }
         }
-        CovCtor::VariantCtor(ename, vidx) => {
+        CovCtor.VariantCtor(ename, vidx) => {
             let eindex = find_enum(ename);
             if eindex >= 0 {
-                let variants = list_get(@sema::enums, eindex).variants;
+                let variants = list_get(sema.enums, eindex).variants;
                 if vidx >= 0 and vidx < len(variants) {
                     let fields = list_get(variants, vidx).fields;
                     var i = 0;
@@ -2545,8 +2904,8 @@ fun useful(matrix: List<CovRow>, row: List<CovPat>, types: List<Type>) -> Bool {
     let rest_row = cov_drop_first(row);
     let head = list_get(row, 0);
     match head {
-        CovPat::WildCov => match finite_ctors(ty) {
-            CtorListOpt::SomeCtors(ctors) => {
+        CovPat.WildCov => match finite_ctors(ty) {
+            CtorListOpt.SomeCtors(ctors) => {
                 var i = 0;
                 while i < len(ctors) {
                     let entry = list_get(ctors, i);
@@ -2561,21 +2920,21 @@ fun useful(matrix: List<CovRow>, row: List<CovPat>, types: List<Type>) -> Bool {
                 }
                 false
             }
-            CtorListOpt::NoFiniteCtors => {
+            CtorListOpt.NoFiniteCtors => {
                 let default_matrix = matrix_default_wild(matrix);
                 useful(default_matrix, rest_row, rest_types)
             }
         },
-        CovPat::BoolCov(b) => {
-            let spec_matrix = specialize_ctor(matrix, CovCtor::BoolCtor(b), 0);
+        CovPat.BoolCov(b) => {
+            let spec_matrix = specialize_ctor(matrix, CovCtor.BoolCtor(b), 0);
             useful(spec_matrix, rest_row, rest_types)
         }
-        CovPat::UnitCov => {
-            let spec_matrix = specialize_ctor(matrix, CovCtor::UnitCtor, 0);
+        CovPat.UnitCov => {
+            let spec_matrix = specialize_ctor(matrix, CovCtor.UnitCtor, 0);
             useful(spec_matrix, rest_row, rest_types)
         }
-        CovPat::StructCov(name, args) => {
-            let ctor = CovCtor::StructCtor(name);
+        CovPat.StructCov(name, args) => {
+            let ctor = CovCtor.StructCtor(name);
             let arg_tys = cov_ctor_arg_types(ctor);
             var arity = len(args);
             if len(arg_tys) > arity {
@@ -2586,8 +2945,8 @@ fun useful(matrix: List<CovRow>, row: List<CovPat>, types: List<Type>) -> Bool {
             let spec_types = append_type_lists(type_pad_args(arg_tys, arity), rest_types);
             useful(spec_matrix, spec_row, spec_types)
         }
-        CovPat::VariantCov(ename, vidx, args) => {
-            let ctor = CovCtor::VariantCtor(ename, vidx);
+        CovPat.VariantCov(ename, vidx, args) => {
+            let ctor = CovCtor.VariantCtor(ename, vidx);
             let arg_tys = cov_ctor_arg_types(ctor);
             var arity = len(args);
             if len(arg_tys) > arity {
@@ -2598,15 +2957,15 @@ fun useful(matrix: List<CovRow>, row: List<CovPat>, types: List<Type>) -> Bool {
             let spec_types = append_type_lists(type_pad_args(arg_tys, arity), rest_types);
             useful(spec_matrix, spec_row, spec_types)
         }
-        CovPat::IntCov(_) => {
+        CovPat.IntCov(_) => {
             let spec_matrix = specialize_literal(matrix, head);
             useful(spec_matrix, rest_row, rest_types)
         }
-        CovPat::FloatCov(_) => {
+        CovPat.FloatCov(_) => {
             let spec_matrix = specialize_literal(matrix, head);
             useful(spec_matrix, rest_row, rest_types)
         }
-        CovPat::StringCov(_) => {
+        CovPat.StringCov(_) => {
             let spec_matrix = specialize_literal(matrix, head);
             useful(spec_matrix, rest_row, rest_types)
         }
@@ -2623,7 +2982,7 @@ fun is_exhaustive(scrutinee_ty: Type, unguarded: List<Pattern>) -> Bool {
         i = i + 1;
     }
     let query: List<CovPat> = list();
-    push(query, CovPat::WildCov);
+    push(query, CovPat.WildCov);
     let types: List<Type> = list();
     push(types, scrutinee_ty);
     not useful(matrix, query, types)
@@ -2632,22 +2991,22 @@ fun is_exhaustive(scrutinee_ty: Type, unguarded: List<Pattern>) -> Bool {
 // --- Entry point -----------------------------------------------------------
 
 fun reset_state() {
-    @sema::errors = list();
-    @sema::locals = list();
-    @sema::local_marks = list();
-    @sema::groups = list();
-    @sema::group_marks = list();
-    @sema::structs = list();
-    @sema::enums = list();
-    @sema::funcs = list();
-    @sema::depth = 0;
-    @sema::ret = Type::UnitType;
-    @sema::loop_depth = 0;
-    @sema::hir_groups = list();
-    @sema::hir_functions = list();
-    @sema::hir_init_stmts = list();
-    @sema::hir_locals = list();
-    @sema::hir_local_groups = list();
+    sema.errors = list();
+    sema.locals = list();
+    sema.local_marks = list();
+    sema.groups = list();
+    sema.group_marks = list();
+    sema.structs = list();
+    sema.enums = list();
+    sema.funcs = list();
+    sema.depth = 0;
+    sema.ret = Type.UnitType;
+    sema.loop_depth = 0;
+    sema.hir_groups = list();
+    sema.hir_functions = list();
+    sema.hir_init_stmts = list();
+    sema.hir_locals = list();
+    sema.hir_local_groups = list();
 }
 
 // Synthetic initializer for global groups. Its body runs each group's member
@@ -2656,12 +3015,12 @@ fun build_init_function() -> HirFunction {
     HirFunction {
         name: "veyr_init",
         params: list(),
-        ret: Type::UnitType,
+        ret: Type.UnitType,
         locals: list(),
         local_groups: list(),
         body: HirExpr {
-            kind: HirExprKind::HBlock(@sema::hir_init_stmts, HirExprOpt::NoHirExpr),
-            ty: Type::UnitType,
+            kind: HirExprKind.HBlock(sema.hir_init_stmts, HirExprOpt.NoHirExpr),
+            ty: Type.UnitType,
             at: 0,
         },
         at: 0,
@@ -2670,8 +3029,8 @@ fun build_init_function() -> HirFunction {
 
 fun main_function_index() -> Int {
     var i = 0;
-    while i < len(@sema::hir_functions) {
-        if list_get(@sema::hir_functions, i).name == "main" {
+    while i < len(sema.hir_functions) {
+        if list_get(sema.hir_functions, i).name == "main" {
             return i;
         }
         i = i + 1;
@@ -2692,14 +3051,14 @@ fun check_and_lower(program: Program) -> CheckResult {
     check_function_bodies(program.items);
     validate_main();
     let hir = HirProgram {
-        structs: @sema::structs,
-        enums: @sema::enums,
-        groups: @sema::hir_groups,
-        functions: @sema::hir_functions,
+        structs: sema.structs,
+        enums: sema.enums,
+        groups: sema.hir_groups,
+        functions: sema.hir_functions,
         init: init,
         main: main_function_index(),
     };
-    CheckResult { errors: @sema::errors, hir: hir }
+    CheckResult { errors: sema.errors, hir: hir }
 }
 
 // Check a whole program. Returns human-readable errors carrying byte

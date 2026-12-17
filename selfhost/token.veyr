@@ -5,9 +5,13 @@ enum TokenKind {
     Underscore,
     FloatTok(Float),
     StringTok(String),
+    InterpStartTok(String),
+    InterpMidTok(String),
+    InterpEndTok(String),
     IdentTok(String),
     KeywordTok(String),
     PunctTok(String),
+    NewlineTok,
     EofTok,
 }
 
@@ -44,14 +48,18 @@ fun escape_text(text: String) -> String {
 // Human-readable token line used by the `veyr-lex` driver and tests.
 fun describe_token(token: Token) -> String {
     let kind = match token.kind {
-        TokenKind::IntTok(n) => "int " + to_string(n),
-        TokenKind::Underscore => "underscore",
-        TokenKind::FloatTok(f) => "float " + to_string(f),
-        TokenKind::StringTok(s) => "string \"" + escape_text(s) + "\"",
-        TokenKind::IdentTok(s) => "ident " + s,
-        TokenKind::KeywordTok(s) => "kw " + s,
-        TokenKind::PunctTok(s) => "punct " + s,
-        TokenKind::EofTok => "eof",
+        TokenKind.IntTok(n) => "int " + to_string(n),
+        TokenKind.Underscore => "underscore",
+        TokenKind.FloatTok(f) => "float " + to_string(f),
+        TokenKind.StringTok(s) => "string \"" + escape_text(s) + "\"",
+        TokenKind.InterpStartTok(s) => "interp-start \"" + escape_text(s) + "\"",
+        TokenKind.InterpMidTok(s) => "interp-mid \"" + escape_text(s) + "\"",
+        TokenKind.InterpEndTok(s) => "interp-end \"" + escape_text(s) + "\"",
+        TokenKind.IdentTok(s) => "ident " + s,
+        TokenKind.KeywordTok(s) => "kw " + s,
+        TokenKind.PunctTok(s) => "punct " + s,
+        TokenKind.NewlineTok => "newline",
+        TokenKind.EofTok => "eof",
     };
     to_string(token.start) + ".." + to_string(token.end) + " " + kind
 }
@@ -60,84 +68,133 @@ fun describe_token(token: Token) -> String {
 
 fun keyword_of(kind: TokenKind) -> String {
     match kind {
-        TokenKind::KeywordTok(s) => s,
+        TokenKind.KeywordTok(s) => s,
         _ => "",
     }
 }
 
 fun punct_of(kind: TokenKind) -> String {
     match kind {
-        TokenKind::PunctTok(s) => s,
+        TokenKind.PunctTok(s) => s,
         _ => "",
     }
 }
 
 fun ident_of(kind: TokenKind) -> String {
     match kind {
-        TokenKind::IdentTok(s) => s,
+        TokenKind.IdentTok(s) => s,
         _ => "",
     }
 }
 
 fun int_of(kind: TokenKind) -> Int {
     match kind {
-        TokenKind::IntTok(n) => n,
+        TokenKind.IntTok(n) => n,
         _ => 0,
     }
 }
 
 fun float_of(kind: TokenKind) -> Float {
     match kind {
-        TokenKind::FloatTok(f) => f,
+        TokenKind.FloatTok(f) => f,
         _ => 0.0,
     }
 }
 
 fun string_of(kind: TokenKind) -> String {
     match kind {
-        TokenKind::StringTok(s) => s,
+        TokenKind.StringTok(s) => s,
         _ => "",
     }
 }
 
 fun is_int_kind(kind: TokenKind) -> Bool {
     match kind {
-        TokenKind::IntTok(_) => true,
+        TokenKind.IntTok(_) => true,
         _ => false,
     }
 }
 
 fun is_float_kind(kind: TokenKind) -> Bool {
     match kind {
-        TokenKind::FloatTok(_) => true,
+        TokenKind.FloatTok(_) => true,
         _ => false,
     }
 }
 
 fun is_string_kind(kind: TokenKind) -> Bool {
     match kind {
-        TokenKind::StringTok(_) => true,
+        TokenKind.StringTok(_) => true,
         _ => false,
     }
 }
 
 fun is_ident_kind(kind: TokenKind) -> Bool {
     match kind {
-        TokenKind::IdentTok(_) => true,
+        TokenKind.IdentTok(_) => true,
         _ => false,
     }
 }
 
 fun is_underscore_kind(kind: TokenKind) -> Bool {
     match kind {
-        TokenKind::Underscore => true,
+        TokenKind.Underscore => true,
         _ => false,
     }
 }
 
 fun is_eof_kind(kind: TokenKind) -> Bool {
     match kind {
-        TokenKind::EofTok => true,
+        TokenKind.EofTok => true,
+        _ => false,
+    }
+}
+
+fun interp_start_of(kind: TokenKind) -> String {
+    match kind {
+        TokenKind.InterpStartTok(s) => s,
+        _ => "",
+    }
+}
+
+fun interp_mid_of(kind: TokenKind) -> String {
+    match kind {
+        TokenKind.InterpMidTok(s) => s,
+        _ => "",
+    }
+}
+
+fun interp_end_of(kind: TokenKind) -> String {
+    match kind {
+        TokenKind.InterpEndTok(s) => s,
+        _ => "",
+    }
+}
+
+fun is_interp_start_kind(kind: TokenKind) -> Bool {
+    match kind {
+        TokenKind.InterpStartTok(_) => true,
+        _ => false,
+    }
+}
+
+fun is_interp_mid_kind(kind: TokenKind) -> Bool {
+    match kind {
+        TokenKind.InterpMidTok(_) => true,
+        _ => false,
+    }
+}
+
+fun is_interp_end_kind(kind: TokenKind) -> Bool {
+    match kind {
+        TokenKind.InterpEndTok(_) => true,
+        _ => false,
+    }
+}
+
+fun is_newline_kind(kind: TokenKind) -> Bool {
+    match kind {
+        TokenKind.NewlineTok => true,
         _ => false,
     }
 }

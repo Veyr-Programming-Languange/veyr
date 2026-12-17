@@ -395,8 +395,8 @@ fun cli_render_error(modules: ModuleSet, message: String) -> String {
 
 fun cli_empty_hir() -> HirProgram {
     let unit = HirExpr {
-        kind: HirExprKind::HUnit,
-        ty: Type::UnitType,
+        kind: HirExprKind.HUnit,
+        ty: Type.UnitType,
         at: 0,
     };
     let params: List<Int> = list();
@@ -405,7 +405,7 @@ fun cli_empty_hir() -> HirProgram {
     let init = HirFunction {
         name: "",
         params: params,
-        ret: Type::UnitType,
+        ret: Type.UnitType,
         locals: locals,
         local_groups: local_groups,
         body: unit,
@@ -471,7 +471,7 @@ fun cli_check_modules(modules: ModuleSet) -> CheckedProgram {
     }
     if checked.hir.main < 0 {
         diagnostics = diagnostics
-            + "error: missing `main` function; a VEYR program needs `fun main() { ... }`\n";
+            + "error: missing `main` function; a VEYR program needs `fun main() {{ ... }}`\n";
         return CheckedProgram { ok: false, diagnostics: diagnostics, hir: empty };
     }
     CheckedProgram { ok: true, diagnostics: "", hir: checked.hir }

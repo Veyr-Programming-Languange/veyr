@@ -13,7 +13,7 @@ fun count_functions(items: List<Item>) -> Int {
     var i = 0;
     while i < len(items) {
         match list_get(items, i).kind {
-            ItemKind::FunctionItem(_) => {
+            ItemKind.FunctionItem(_) => {
                 count = count + 1;
             }
             _ => {}

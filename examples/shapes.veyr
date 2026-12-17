@@ -13,31 +13,31 @@ enum Shape {
 
 fun area(shape: Shape) -> Float {
     match shape {
-        Shape::Circle(_, radius) => 3.14159 * radius * radius,
-        Shape::Rect(_, width, height) => width * height,
-        Shape::Empty => 0.0,
+        Shape.Circle(_, radius) => 3.14159 * radius * radius,
+        Shape.Rect(_, width, height) => width * height,
+        Shape.Empty => 0.0,
     }
 }
 
 fun describe(shape: Shape) -> String {
     match shape {
-        Shape::Circle(Point { x, y }, radius) if radius > 10.0 => {
+        Shape.Circle(Point { x, y }, radius) if radius > 10.0 => {
             "large circle at " + to_string(x) + "," + to_string(y)
         }
-        Shape::Circle(_, _) => "small circle",
-        Shape::Rect(Point { x, y }, width, height) => {
+        Shape.Circle(_, _) => "small circle",
+        Shape.Rect(Point { x, y }, width, height) => {
             "rect " + to_string(width) + "x" + to_string(height) +
                 " at " + to_string(x) + "," + to_string(y)
         }
-        Shape::Empty => "nothing",
+        Shape.Empty => "nothing",
     }
 }
 
 fun main() {
     let origin = Point { x: 0.0, y: 0.0 };
-    let square = Shape::Rect(origin, 4.0, 5.0);
-    let big = Shape::Circle(Point { x: 1.5, y: -2.0 }, 12.0);
-    let empty = Shape::Empty;
+    let square = Shape.Rect(origin, 4.0, 5.0);
+    let big = Shape.Circle(Point { x: 1.5, y: -2.0 }, 12.0);
+    let empty = Shape.Empty;
 
     println(area(square));
     println(area(big));

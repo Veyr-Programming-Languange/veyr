@@ -17,7 +17,7 @@ group asmst {
     var cur_locals: List<HirLocalInfo> = list();
     var cur_local_groups: List<HirGroupInfo> = list();
     var cur_group_bases: List<Int> = list();
-    var cur_ret: Type = Type::UnitType;
+    var cur_ret: Type = Type.UnitType;
     var cur_end: String = "";
     var loop_breaks: List<String> = list();
     var loop_continues: List<String> = list();
@@ -31,46 +31,46 @@ group asmst {
 
 fun ty_is_float(ty: Type) -> Bool {
     match ty {
-        Type::FloatType => true,
+        Type.FloatType => true,
         _ => false,
     }
 }
 
 fun ty_has_value(ty: Type) -> Bool {
     match ty {
-        Type::UnitType => false,
-        Type::NeverType => false,
-        Type::ErrorType => false,
+        Type.UnitType => false,
+        Type.NeverType => false,
+        Type.ErrorType => false,
         _ => true,
     }
 }
 
 fun ty_is_list(ty: Type) -> Bool {
     match ty {
-        Type::ListType(_) => true,
+        Type.ListType(_) => true,
         _ => false,
     }
 }
 
 fun ty_is_string(ty: Type) -> Bool {
     match ty {
-        Type::StringType => true,
+        Type.StringType => true,
         _ => false,
     }
 }
 
 fun list_elem_ty(ty: Type) -> Type {
     match ty {
-        Type::ListType(inner) => inner,
-        _ => Type::UnitType,
+        Type.ListType(inner) => inner,
+        _ => Type.UnitType,
     }
 }
 
 // --- Low-level emission helpers -------------------------------------------
 
 fun label_new(prefix: String) -> String {
-    let n = @asmst::label_next;
-    @asmst::label_next = n + 1;
+    let n = asmst.label_next;
+    asmst.label_next = n + 1;
     prefix + to_string(n)
 }
 
@@ -79,34 +79,34 @@ fun slot_mem(slot: Int) -> String {
 }
 
 fun emit(line: String) {
-    push(@asmst::body, line + "\n");
+    push(asmst.body, line + "\n");
 }
 
 fun push_out(line: String) {
-    push(@asmst::out_lines, line + "\n");
+    push(asmst.out_lines, line + "\n");
 }
 
 fun alloc_temp() -> Int {
-    let slot = @asmst::temp_next;
-    @asmst::temp_next = slot + 1;
+    let slot = asmst.temp_next;
+    asmst.temp_next = slot + 1;
     slot
 }
 
 fun intern_string(text: String) -> Int {
     var i = 0;
-    while i < len(@asmst::strings) {
-        if list_get(@asmst::strings, i) == text {
+    while i < len(asmst.strings) {
+        if list_get(asmst.strings, i) == text {
             return i;
         }
         i = i + 1;
     }
-    push(@asmst::strings, text);
-    len(@asmst::strings) - 1
+    push(asmst.strings, text);
+    len(asmst.strings) - 1
 }
 
 fun add_float(value: Float) -> Int {
-    push(@asmst::floats, to_string(__veyr_f64_bits(value)));
-    len(@asmst::floats) - 1
+    push(asmst.floats, to_string(__veyr_f64_bits(value)));
+    len(asmst.floats) - 1
 }
 
 fun int_arg_reg(i: Int) -> String {
@@ -138,10 +138,10 @@ fun float_arg_reg(i: Int) -> String {
 // --- Local and group helpers ---------------------------------------------
 
 fun local_ty(id: Int) -> Type {
-    if id >= 0 and id < len(@asmst::cur_locals) {
-        return list_get(@asmst::cur_locals, id).ty;
+    if id >= 0 and id < len(asmst.cur_locals) {
+        return list_get(asmst.cur_locals, id).ty;
     }
-    Type::ErrorType
+    Type.ErrorType
 }
 
 fun load_slot_ty(slot: Int, ty: Type) {
@@ -192,10 +192,10 @@ fun emit_store_local(id: Int) {
 }
 
 fun local_group_words(lid: Int) -> Int {
-    if lid < 0 or lid >= len(@asmst::cur_local_groups) {
+    if lid < 0 or lid >= len(asmst.cur_local_groups) {
         return 1;
     }
-    let count = len(list_get(@asmst::cur_local_groups, lid).fields);
+    let count = len(list_get(asmst.cur_local_groups, lid).fields);
     if count < 1 {
         return 1;
     }
@@ -203,10 +203,10 @@ fun local_group_words(lid: Int) -> Int {
 }
 
 fun global_group_words(gid: Int) -> Int {
-    if gid < 0 or gid >= len(@asmst::global_groups) {
+    if gid < 0 or gid >= len(asmst.global_groups) {
         return 1;
     }
-    let count = len(list_get(@asmst::global_groups, gid).fields);
+    let count = len(list_get(asmst.global_groups, gid).fields);
     if count < 1 {
         return 1;
     }
@@ -215,13 +215,13 @@ fun global_group_words(gid: Int) -> Int {
 
 fun emit_group_base(kind: GroupAccessKind, reg: String) {
     match kind {
-        GroupAccessKind::GlobalGroup(gid) => {
+        GroupAccessKind.GlobalGroup(gid) => {
             emit("  lea " + reg + ", [rip + veyr_group_" + to_string(gid) + "]");
         }
-        GroupAccessKind::LocalGroup(lid) => {
+        GroupAccessKind.LocalGroup(lid) => {
             var base = 0;
-            if lid >= 0 and lid < len(@asmst::cur_group_bases) {
-                base = list_get(@asmst::cur_group_bases, lid);
+            if lid >= 0 and lid < len(asmst.cur_group_bases) {
+                base = list_get(asmst.cur_group_bases, lid);
             }
             let words = local_group_words(lid);
             emit("  lea " + reg + ", [rbp - " + to_string((base + words) * 8) + "]");
@@ -230,19 +230,19 @@ fun emit_group_base(kind: GroupAccessKind, reg: String) {
 }
 
 fun group_field_ty(kind: GroupAccessKind, field: Int) -> Type {
-    var ty = Type::ErrorType;
+    var ty = Type.ErrorType;
     match kind {
-        GroupAccessKind::GlobalGroup(gid) => {
-            if gid >= 0 and gid < len(@asmst::global_groups) {
-                let fields = list_get(@asmst::global_groups, gid).fields;
+        GroupAccessKind.GlobalGroup(gid) => {
+            if gid >= 0 and gid < len(asmst.global_groups) {
+                let fields = list_get(asmst.global_groups, gid).fields;
                 if field >= 0 and field < len(fields) {
                     ty = list_get(fields, field).ty;
                 }
             }
         }
-        GroupAccessKind::LocalGroup(lid) => {
-            if lid >= 0 and lid < len(@asmst::cur_local_groups) {
-                let fields = list_get(@asmst::cur_local_groups, lid).fields;
+        GroupAccessKind.LocalGroup(lid) => {
+            if lid >= 0 and lid < len(asmst.cur_local_groups) {
+                let fields = list_get(asmst.cur_local_groups, lid).fields;
                 if field >= 0 and field < len(fields) {
                     ty = list_get(fields, field).ty;
                 }
@@ -276,8 +276,8 @@ fun emit_load_group(kind: GroupAccessKind, field: Int, field_ty: Type) {
 
 fun find_struct_by_name(name: String) -> Int {
     var i = 0;
-    while i < len(@asmst::structs) {
-        if list_get(@asmst::structs, i).name == name {
+    while i < len(asmst.structs) {
+        if list_get(asmst.structs, i).name == name {
             return i;
         }
         i = i + 1;
@@ -288,19 +288,19 @@ fun find_struct_by_name(name: String) -> Int {
 fun struct_field_ty_by_name(name: String, field: Int) -> Type {
     let idx = find_struct_by_name(name);
     if idx < 0 {
-        return Type::ErrorType;
+        return Type.ErrorType;
     }
-    let fields = list_get(@asmst::structs, idx).fields;
+    let fields = list_get(asmst.structs, idx).fields;
     if field < 0 or field >= len(fields) {
-        return Type::ErrorType;
+        return Type.ErrorType;
     }
     list_get(fields, field).ty
 }
 
 fun field_ty_of_base(base_ty: Type, field: Int) -> Type {
     match base_ty {
-        Type::StructType(name) => struct_field_ty_by_name(name, field),
-        _ => Type::ErrorType,
+        Type.StructType(name) => struct_field_ty_by_name(name, field),
+        _ => Type.ErrorType,
     }
 }
 
@@ -309,26 +309,26 @@ fun field_ty_of_base(base_ty: Type, field: Int) -> Type {
 fun emit_pat_test(pat: HirPat, val_slot: Int, success: String, fail: String) {
     let mem = slot_mem(val_slot);
     match pat.kind {
-        HirPatKind::HWildPat => {
+        HirPatKind.HWildPat => {
             emit("  jmp " + success);
         }
-        HirPatKind::HBindingPat(_) => {
+        HirPatKind.HBindingPat(_) => {
             emit("  jmp " + success);
         }
-        HirPatKind::HErrorPat => {
+        HirPatKind.HErrorPat => {
             emit("  jmp " + success);
         }
-        HirPatKind::HUnitPat => {
+        HirPatKind.HUnitPat => {
             emit("  jmp " + success);
         }
-        HirPatKind::HIntPat(n) => {
+        HirPatKind.HIntPat(n) => {
             emit("  mov rax, qword ptr " + mem);
             emit("  movabs rcx, " + to_string(n));
             emit("  cmp rax, rcx");
             emit("  je " + success);
             emit("  jmp " + fail);
         }
-        HirPatKind::HBoolPat(b) => {
+        HirPatKind.HBoolPat(b) => {
             emit("  mov rax, qword ptr " + mem);
             if b {
                 emit("  cmp rax, 1");
@@ -338,7 +338,7 @@ fun emit_pat_test(pat: HirPat, val_slot: Int, success: String, fail: String) {
             emit("  je " + success);
             emit("  jmp " + fail);
         }
-        HirPatKind::HFloatPat(f) => {
+        HirPatKind.HFloatPat(f) => {
             let fidx = add_float(f);
             emit("  movsd xmm0, qword ptr " + mem);
             emit("  movsd xmm1, qword ptr [rip + .LCf" + to_string(fidx) + "]");
@@ -351,7 +351,7 @@ fun emit_pat_test(pat: HirPat, val_slot: Int, success: String, fail: String) {
             emit("  jne " + success);
             emit("  jmp " + fail);
         }
-        HirPatKind::HStringPat(s) => {
+        HirPatKind.HStringPat(s) => {
             let sidx = intern_string(s);
             emit("  mov rdi, qword ptr " + mem);
             emit("  lea rsi, [rip + .Lstr" + to_string(sidx) + "]");
@@ -361,7 +361,7 @@ fun emit_pat_test(pat: HirPat, val_slot: Int, success: String, fail: String) {
             emit("  jne " + success);
             emit("  jmp " + fail);
         }
-        HirPatKind::HEnumPat(_eid, variant, fields) => {
+        HirPatKind.HEnumPat(_eid, variant, fields) => {
             let tag_ok = label_new(".Lpat_tag_");
             emit("  mov rax, qword ptr " + mem);
             emit("  mov rax, qword ptr [rax]");
@@ -376,7 +376,7 @@ fun emit_pat_test(pat: HirPat, val_slot: Int, success: String, fail: String) {
                 emit_pat_fields(fields, val_slot, 8, success, fail);
             }
         }
-        HirPatKind::HStructPat(_sid, fields) => {
+        HirPatKind.HStructPat(_sid, fields) => {
             if len(fields) == 0 {
                 emit("  jmp " + success);
             } else {
@@ -408,16 +408,16 @@ fun emit_pat_fields(fields: List<HirPat>, val_slot: Int, base_offset: Int, succe
 
 fun emit_pat_bind(pat: HirPat, val_slot: Int) {
     match pat.kind {
-        HirPatKind::HBindingPat(local_id) => {
+        HirPatKind.HBindingPat(local_id) => {
             if ty_has_value(pat.ty) {
                 emit("  mov rax, qword ptr " + slot_mem(val_slot));
                 emit("  mov qword ptr " + slot_mem(local_id) + ", rax");
             }
         }
-        HirPatKind::HEnumPat(_eid, _variant, fields) => {
+        HirPatKind.HEnumPat(_eid, _variant, fields) => {
             emit_pat_bind_fields(fields, val_slot, 8);
         }
-        HirPatKind::HStructPat(_sid, fields) => {
+        HirPatKind.HStructPat(_sid, fields) => {
             emit_pat_bind_fields(fields, val_slot, 0);
         }
         _ => {}
@@ -442,34 +442,34 @@ fun emit_pat_bind_fields(fields: List<HirPat>, val_slot: Int, base_offset: Int) 
 fun emit_expr(expr: HirExpr) {
     let ety = expr.ty;
     match expr.kind {
-        HirExprKind::HInt(n) => {
+        HirExprKind.HInt(n) => {
             emit("  movabs rax, " + to_string(n));
         }
-        HirExprKind::HFloat(f) => {
+        HirExprKind.HFloat(f) => {
             let idx = add_float(f);
             emit("  movsd xmm0, qword ptr [rip + .LCf" + to_string(idx) + "]");
         }
-        HirExprKind::HBool(b) => {
+        HirExprKind.HBool(b) => {
             if b {
                 emit("  mov eax, 1");
             } else {
                 emit("  xor eax, eax");
             }
         }
-        HirExprKind::HString(s) => {
+        HirExprKind.HString(s) => {
             let idx = intern_string(s);
             emit("  lea rax, [rip + .Lstr" + to_string(idx) + "]");
         }
-        HirExprKind::HUnit => {
+        HirExprKind.HUnit => {
             emit("  xor eax, eax");
         }
-        HirExprKind::HLocal(id) => {
+        HirExprKind.HLocal(id) => {
             emit_load_local(id);
         }
-        HirExprKind::HUnary(op, operand) => {
+        HirExprKind.HUnary(op, operand) => {
             emit_expr(operand);
             match op {
-                UnOp::NegOp => {
+                UnOp.NegOp => {
                     if ty_is_float(operand.ty) {
                         emit("  movq rax, xmm0");
                         emit("  movabs rcx, 9223372036854775807");
@@ -480,69 +480,69 @@ fun emit_expr(expr: HirExpr) {
                         emit("  neg rax");
                     }
                 }
-                UnOp::NotOp => {
+                UnOp.NotOp => {
                     emit("  cmp rax, 0");
                     emit("  sete al");
                     emit("  movzx eax, al");
                 }
             }
         }
-        HirExprKind::HBinary(op, lhs, rhs) => {
+        HirExprKind.HBinary(op, lhs, rhs) => {
             emit_binary(op, lhs, rhs);
         }
-        HirExprKind::HCall(target, args) => {
+        HirExprKind.HCall(target, args) => {
             match target {
-                CallTarget::FunctionTarget(fid) => {
+                CallTarget.FunctionTarget(fid) => {
                     emit_function_call(fid, args);
                 }
-                CallTarget::BuiltinTarget(name) => {
+                CallTarget.BuiltinTarget(name) => {
                     emit_builtin(name, args);
                 }
             }
         }
-        HirExprKind::HIf(cond, then_e, else_opt) => {
+        HirExprKind.HIf(cond, then_e, else_opt) => {
             emit_if(cond, then_e, else_opt, ety);
         }
-        HirExprKind::HWhile(cond, body) => {
+        HirExprKind.HWhile(cond, body) => {
             emit_while(cond, body);
         }
-        HirExprKind::HReturn(opt) => {
+        HirExprKind.HReturn(opt) => {
             emit_return(opt);
         }
-        HirExprKind::HBreak => {
-            let n = len(@asmst::loop_breaks);
+        HirExprKind.HBreak => {
+            let n = len(asmst.loop_breaks);
             if n > 0 {
-                emit("  jmp " + list_get(@asmst::loop_breaks, n - 1));
+                emit("  jmp " + list_get(asmst.loop_breaks, n - 1));
             } else {
                 emit("  ud2");
             }
         }
-        HirExprKind::HContinue => {
-            let n = len(@asmst::loop_continues);
+        HirExprKind.HContinue => {
+            let n = len(asmst.loop_continues);
             if n > 0 {
-                emit("  jmp " + list_get(@asmst::loop_continues, n - 1));
+                emit("  jmp " + list_get(asmst.loop_continues, n - 1));
             } else {
                 emit("  ud2");
             }
         }
-        HirExprKind::HBlock(stmts, tail_opt) => {
+        HirExprKind.HBlock(stmts, tail_opt) => {
             emit_stmts(stmts);
             match tail_opt {
-                HirExprOpt::SomeHirExpr(tail) => {
+                HirExprOpt.SomeHirExpr(tail) => {
                     emit_expr(tail);
                 }
-                HirExprOpt::NoHirExpr => {
+                HirExprOpt.NoHirExpr => {
                     emit("  xor eax, eax");
                 }
             }
         }
-        HirExprKind::HStructInit(sid, fields) => {
+        HirExprKind.HStructInit(sid, fields) => {
             emit_struct_init(sid, fields);
         }
-        HirExprKind::HEnumInit(_eid, variant, args) => {
+        HirExprKind.HEnumInit(_eid, variant, args) => {
             emit_enum_init(variant, args);
         }
-        HirExprKind::HField(base, field) => {
+        HirExprKind.HField(base, field) => {
             emit_expr(base);
             let off = to_string(field * 8);
             if ty_is_float(ety) {
@@ -553,14 +553,14 @@ fun emit_expr(expr: HirExpr) {
                 emit("  xor eax, eax");
             }
         }
-        HirExprKind::HGroupField(access) => {
+        HirExprKind.HGroupField(access) => {
             let fty = group_field_ty(access.kind, access.field);
             emit_load_group(access.kind, access.field, fty);
         }
-        HirExprKind::HMatch(scrut, arms) => {
+        HirExprKind.HMatch(scrut, arms) => {
             emit_match(scrut, arms, ety);
         }
-        HirExprKind::HError => {
+        HirExprKind.HError => {
             emit("  xor eax, eax");
         }
     }
@@ -608,7 +608,7 @@ fun emit_and_short(lhs: HirExpr, rhs: HirExpr, is_and: Bool) {
 fun emit_equality(lhs: HirExpr, rhs: HirExpr, is_eq: Bool) {
     let lt = lhs.ty;
     match lt {
-        Type::UnitType => {
+        Type.UnitType => {
             emit_expr(lhs);
             emit_expr(rhs);
             if is_eq {
@@ -617,7 +617,7 @@ fun emit_equality(lhs: HirExpr, rhs: HirExpr, is_eq: Bool) {
                 emit("  xor eax, eax");
             }
         }
-        Type::IntType => {
+        Type.IntType => {
             emit_eval_pair(lhs, rhs, false);
             emit("  cmp rax, rcx");
             if is_eq {
@@ -627,7 +627,7 @@ fun emit_equality(lhs: HirExpr, rhs: HirExpr, is_eq: Bool) {
             }
             emit("  movzx eax, al");
         }
-        Type::BoolType => {
+        Type.BoolType => {
             emit_eval_pair(lhs, rhs, false);
             emit("  cmp rax, rcx");
             if is_eq {
@@ -637,7 +637,7 @@ fun emit_equality(lhs: HirExpr, rhs: HirExpr, is_eq: Bool) {
             }
             emit("  movzx eax, al");
         }
-        Type::FloatType => {
+        Type.FloatType => {
             emit_eval_pair(lhs, rhs, true);
             emit("  ucomisd xmm0, xmm1");
             if is_eq {
@@ -651,7 +651,7 @@ fun emit_equality(lhs: HirExpr, rhs: HirExpr, is_eq: Bool) {
             }
             emit("  movzx eax, al");
         }
-        Type::StringType => {
+        Type.StringType => {
             emit_eval_pair(lhs, rhs, false);
             emit("  mov rdi, rax");
             emit("  mov rsi, rcx");
@@ -669,17 +669,17 @@ fun emit_equality(lhs: HirExpr, rhs: HirExpr, is_eq: Bool) {
 
 fun emit_numeric_or_cmp(op: BinOp, lhs: HirExpr, rhs: HirExpr, lt: Type) {
     match op {
-        BinOp::AddOp => {
+        BinOp.AddOp => {
             match lt {
-                Type::IntType => {
+                Type.IntType => {
                     emit_eval_pair(lhs, rhs, false);
                     emit("  add rax, rcx");
                 }
-                Type::FloatType => {
+                Type.FloatType => {
                     emit_eval_pair(lhs, rhs, true);
                     emit("  addsd xmm0, xmm1");
                 }
-                Type::StringType => {
+                Type.StringType => {
                     emit_eval_pair(lhs, rhs, false);
                     emit("  mov rdi, rax");
                     emit("  mov rsi, rcx");
@@ -690,13 +690,13 @@ fun emit_numeric_or_cmp(op: BinOp, lhs: HirExpr, rhs: HirExpr, lt: Type) {
                 }
             }
         }
-        BinOp::SubOp => {
+        BinOp.SubOp => {
             match lt {
-                Type::IntType => {
+                Type.IntType => {
                     emit_eval_pair(lhs, rhs, false);
                     emit("  sub rax, rcx");
                 }
-                Type::FloatType => {
+                Type.FloatType => {
                     emit_eval_pair(lhs, rhs, true);
                     emit("  subsd xmm0, xmm1");
                 }
@@ -705,13 +705,13 @@ fun emit_numeric_or_cmp(op: BinOp, lhs: HirExpr, rhs: HirExpr, lt: Type) {
                 }
             }
         }
-        BinOp::MulOp => {
+        BinOp.MulOp => {
             match lt {
-                Type::IntType => {
+                Type.IntType => {
                     emit_eval_pair(lhs, rhs, false);
                     emit("  imul rax, rcx");
                 }
-                Type::FloatType => {
+                Type.FloatType => {
                     emit_eval_pair(lhs, rhs, true);
                     emit("  mulsd xmm0, xmm1");
                 }
@@ -720,14 +720,14 @@ fun emit_numeric_or_cmp(op: BinOp, lhs: HirExpr, rhs: HirExpr, lt: Type) {
                 }
             }
         }
-        BinOp::DivOp => {
+        BinOp.DivOp => {
             match lt {
-                Type::IntType => {
+                Type.IntType => {
                     emit_eval_pair(lhs, rhs, false);
                     emit("  cqo");
                     emit("  idiv rcx");
                 }
-                Type::FloatType => {
+                Type.FloatType => {
                     emit_eval_pair(lhs, rhs, true);
                     emit("  divsd xmm0, xmm1");
                 }
@@ -736,9 +736,9 @@ fun emit_numeric_or_cmp(op: BinOp, lhs: HirExpr, rhs: HirExpr, lt: Type) {
                 }
             }
         }
-        BinOp::RemOp => {
+        BinOp.RemOp => {
             match lt {
-                Type::IntType => {
+                Type.IntType => {
                     emit_eval_pair(lhs, rhs, false);
                     emit("  cqo");
                     emit("  idiv rcx");
@@ -749,15 +749,15 @@ fun emit_numeric_or_cmp(op: BinOp, lhs: HirExpr, rhs: HirExpr, lt: Type) {
                 }
             }
         }
-        BinOp::LtOp => {
+        BinOp.LtOp => {
             match lt {
-                Type::IntType => {
+                Type.IntType => {
                     emit_eval_pair(lhs, rhs, false);
                     emit("  cmp rax, rcx");
                     emit("  setl al");
                     emit("  movzx eax, al");
                 }
-                Type::FloatType => {
+                Type.FloatType => {
                     emit_eval_pair(lhs, rhs, true);
                     emit("  ucomisd xmm0, xmm1");
                     emit("  setb al");
@@ -770,15 +770,15 @@ fun emit_numeric_or_cmp(op: BinOp, lhs: HirExpr, rhs: HirExpr, lt: Type) {
                 }
             }
         }
-        BinOp::LeOp => {
+        BinOp.LeOp => {
             match lt {
-                Type::IntType => {
+                Type.IntType => {
                     emit_eval_pair(lhs, rhs, false);
                     emit("  cmp rax, rcx");
                     emit("  setle al");
                     emit("  movzx eax, al");
                 }
-                Type::FloatType => {
+                Type.FloatType => {
                     emit_eval_pair(lhs, rhs, true);
                     emit("  ucomisd xmm0, xmm1");
                     emit("  setbe al");
@@ -791,15 +791,15 @@ fun emit_numeric_or_cmp(op: BinOp, lhs: HirExpr, rhs: HirExpr, lt: Type) {
                 }
             }
         }
-        BinOp::GtOp => {
+        BinOp.GtOp => {
             match lt {
-                Type::IntType => {
+                Type.IntType => {
                     emit_eval_pair(lhs, rhs, false);
                     emit("  cmp rax, rcx");
                     emit("  setg al");
                     emit("  movzx eax, al");
                 }
-                Type::FloatType => {
+                Type.FloatType => {
                     emit_eval_pair(lhs, rhs, true);
                     emit("  ucomisd xmm0, xmm1");
                     emit("  seta al");
@@ -812,15 +812,15 @@ fun emit_numeric_or_cmp(op: BinOp, lhs: HirExpr, rhs: HirExpr, lt: Type) {
                 }
             }
         }
-        BinOp::GeOp => {
+        BinOp.GeOp => {
             match lt {
-                Type::IntType => {
+                Type.IntType => {
                     emit_eval_pair(lhs, rhs, false);
                     emit("  cmp rax, rcx");
                     emit("  setge al");
                     emit("  movzx eax, al");
                 }
-                Type::FloatType => {
+                Type.FloatType => {
                     emit_eval_pair(lhs, rhs, true);
                     emit("  ucomisd xmm0, xmm1");
                     emit("  setae al");
@@ -841,16 +841,16 @@ fun emit_numeric_or_cmp(op: BinOp, lhs: HirExpr, rhs: HirExpr, lt: Type) {
 
 fun emit_binary(op: BinOp, lhs: HirExpr, rhs: HirExpr) {
     match op {
-        BinOp::AndOp => {
+        BinOp.AndOp => {
             emit_and_short(lhs, rhs, true);
         }
-        BinOp::OrOp => {
+        BinOp.OrOp => {
             emit_and_short(lhs, rhs, false);
         }
-        BinOp::EqOp => {
+        BinOp.EqOp => {
             emit_equality(lhs, rhs, true);
         }
-        BinOp::NeOp => {
+        BinOp.NeOp => {
             emit_equality(lhs, rhs, false);
         }
         _ => {
@@ -862,7 +862,7 @@ fun emit_binary(op: BinOp, lhs: HirExpr, rhs: HirExpr) {
 fun emit_if(cond: HirExpr, then_e: HirExpr, else_opt: HirExprOpt, result_ty: Type) {
     emit_expr(cond);
     match else_opt {
-        HirExprOpt::NoHirExpr => {
+        HirExprOpt.NoHirExpr => {
             let end_lab = label_new(".Lif_end_");
             emit("  test rax, rax");
             emit("  je " + end_lab);
@@ -870,7 +870,7 @@ fun emit_if(cond: HirExpr, then_e: HirExpr, else_opt: HirExprOpt, result_ty: Typ
             emit(end_lab + ":");
             emit("  xor eax, eax");
         }
-        HirExprOpt::SomeHirExpr(else_e) => {
+        HirExprOpt.SomeHirExpr(else_e) => {
             let else_lab = label_new(".Lif_else_");
             let end_lab = label_new(".Lif_end_");
             emit("  test rax, rax");
@@ -904,20 +904,20 @@ fun emit_while(cond: HirExpr, body: HirExpr) {
     emit_expr(cond);
     emit("  test rax, rax");
     emit("  je " + exit_lab);
-    push(@asmst::loop_breaks, exit_lab);
-    push(@asmst::loop_continues, header);
+    push(asmst.loop_breaks, exit_lab);
+    push(asmst.loop_continues, header);
     emit_expr(body);
-    let _popped_break = list_pop(@asmst::loop_breaks);
-    let _popped_continue = list_pop(@asmst::loop_continues);
+    let _popped_break = list_pop(asmst.loop_breaks);
+    let _popped_continue = list_pop(asmst.loop_continues);
     emit("  jmp " + header);
     emit(exit_lab + ":");
     emit("  xor eax, eax");
 }
 
 fun emit_return(opt: HirExprOpt) {
-    let ret = @asmst::cur_ret;
+    let ret = asmst.cur_ret;
     match opt {
-        HirExprOpt::SomeHirExpr(value) => {
+        HirExprOpt.SomeHirExpr(value) => {
             emit_expr(value);
             if ty_is_float(ret) {
                 // value already in xmm0
@@ -927,7 +927,7 @@ fun emit_return(opt: HirExprOpt) {
                 emit("  xor eax, eax");
             }
         }
-        HirExprOpt::NoHirExpr => {
+        HirExprOpt.NoHirExpr => {
             if ty_is_float(ret) {
                 emit("  pxor xmm0, xmm0");
             } else {
@@ -935,13 +935,13 @@ fun emit_return(opt: HirExprOpt) {
             }
         }
     }
-    emit("  jmp " + @asmst::cur_end);
+    emit("  jmp " + asmst.cur_end);
 }
 
 fun emit_struct_init(sid: Int, fields: List<HirFieldValue>) {
     var word_count = 1;
-    if sid >= 0 and sid < len(@asmst::structs) {
-        let count = len(list_get(@asmst::structs, sid).fields);
+    if sid >= 0 and sid < len(asmst.structs) {
+        let count = len(list_get(asmst.structs, sid).fields);
         if count > word_count {
             word_count = count;
         }
@@ -1082,8 +1082,8 @@ fun emit_function_call(fid: Int, args: List<HirExpr>) {
         i = i + 1;
     }
     var sym = "veyr_fn_unknown";
-    if fid >= 0 and fid < len(@asmst::func_symbols) {
-        sym = list_get(@asmst::func_symbols, fid);
+    if fid >= 0 and fid < len(asmst.func_symbols) {
+        sym = list_get(asmst.func_symbols, fid);
     }
     emit("  call " + sym);
     if overflow > 0 {
@@ -1105,7 +1105,7 @@ fun emit_from_raw_result(ty: Type) {
 
 fun ty_is_bool(ty: Type) -> Bool {
     match ty {
-        Type::BoolType => true,
+        Type.BoolType => true,
         _ => false,
     }
 }
@@ -1118,7 +1118,7 @@ fun emit_builtin(name: String, args: List<HirExpr>) {
         emit_expr(a);
         let slot = save_temp(aty);
         match aty {
-            Type::IntType => {
+            Type.IntType => {
                 emit("  mov rdi, qword ptr " + slot_mem(slot));
                 if newline {
                     emit("  call veyr_fn___veyr_rt_println_i64");
@@ -1126,7 +1126,7 @@ fun emit_builtin(name: String, args: List<HirExpr>) {
                     emit("  call veyr_fn___veyr_rt_print_i64");
                 }
             }
-            Type::FloatType => {
+            Type.FloatType => {
                 emit("  movsd xmm0, qword ptr " + slot_mem(slot));
                 if newline {
                     emit("  call veyr_fn___veyr_rt_println_f64");
@@ -1134,7 +1134,7 @@ fun emit_builtin(name: String, args: List<HirExpr>) {
                     emit("  call veyr_fn___veyr_rt_print_f64");
                 }
             }
-            Type::BoolType => {
+            Type.BoolType => {
                 emit("  mov rdi, qword ptr " + slot_mem(slot));
                 if newline {
                     emit("  call veyr_fn___veyr_rt_println_bool");
@@ -1142,7 +1142,7 @@ fun emit_builtin(name: String, args: List<HirExpr>) {
                     emit("  call veyr_fn___veyr_rt_print_bool");
                 }
             }
-            Type::StringType => {
+            Type.StringType => {
                 emit("  mov rdi, qword ptr " + slot_mem(slot));
                 if newline {
                     emit("  call veyr_fn___veyr_rt_println_str");
@@ -1173,18 +1173,18 @@ fun emit_builtin(name: String, args: List<HirExpr>) {
         let aty = a.ty;
         emit_expr(a);
         match aty {
-            Type::IntType => {
+            Type.IntType => {
                 emit("  mov rdi, rax");
                 emit("  call veyr_fn___veyr_rt_to_string_i64");
             }
-            Type::FloatType => {
+            Type.FloatType => {
                 emit("  call veyr_fn___veyr_rt_to_string_f64");
             }
-            Type::BoolType => {
+            Type.BoolType => {
                 emit("  mov rdi, rax");
                 emit("  call veyr_fn___veyr_rt_to_string_bool");
             }
-            Type::StringType => {
+            Type.StringType => {
                 // identity
             }
             _ => {
@@ -1430,15 +1430,15 @@ fun emit_builtin(name: String, args: List<HirExpr>) {
 
 fun emit_stmt(stmt: HirStmt) {
     match stmt.kind {
-        HirStmtKind::HLet(local, init) => {
+        HirStmtKind.HLet(local, init) => {
             emit_expr(init);
             emit_store_local(local);
         }
-        HirStmtKind::HAssign(local, value) => {
+        HirStmtKind.HAssign(local, value) => {
             emit_expr(value);
             emit_store_local(local);
         }
-        HirStmtKind::HGroupInit(access, inits) => {
+        HirStmtKind.HGroupInit(access, inits) => {
             var i = 0;
             while i < len(inits) {
                 emit_expr(list_get(inits, i));
@@ -1447,12 +1447,12 @@ fun emit_stmt(stmt: HirStmt) {
                 i = i + 1;
             }
         }
-        HirStmtKind::HGroupAssign(access, value) => {
+        HirStmtKind.HGroupAssign(access, value) => {
             emit_expr(value);
             let fty = group_field_ty(access.kind, access.field);
             emit_store_group(access.kind, access.field, fty);
         }
-        HirStmtKind::HFieldAssign(base, field, value) => {
+        HirStmtKind.HFieldAssign(base, field, value) => {
             emit_expr(base);
             let ptr_slot = alloc_temp();
             emit("  mov qword ptr " + slot_mem(ptr_slot) + ", rax");
@@ -1466,7 +1466,7 @@ fun emit_stmt(stmt: HirStmt) {
                 emit("  mov qword ptr [rcx + " + off + "], rax");
             }
         }
-        HirStmtKind::HExpr(expr) => {
+        HirStmtKind.HExpr(expr) => {
             emit_expr(expr);
         }
     }
@@ -1506,8 +1506,8 @@ fun emit_match(scrut: HirExpr, arms: List<HirArm>, result_ty: Type) {
         emit(success_lab + ":");
         emit_pat_bind(arm.pattern, scrut_slot);
         match arm.guard {
-            HirExprOpt::NoHirExpr => {}
-            HirExprOpt::SomeHirExpr(guard) => {
+            HirExprOpt.NoHirExpr => {}
+            HirExprOpt.SomeHirExpr(guard) => {
                 emit_expr(guard);
                 emit("  test rax, rax");
                 emit("  je " + next_lab);
@@ -1533,19 +1533,19 @@ fun emit_match(scrut: HirExpr, arms: List<HirArm>, result_ty: Type) {
 // --- Functions and program -------------------------------------------------
 
 fun emit_function(func: HirFunction, symbol: String, is_main_export: Bool, is_init: Bool) {
-    @asmst::cur_locals = func.locals;
-    @asmst::cur_local_groups = func.local_groups;
-    @asmst::cur_ret = func.ret;
-    @asmst::cur_end = label_new(".Lend_");
-    @asmst::body = list();
-    @asmst::loop_breaks = list();
-    @asmst::loop_continues = list();
-    @asmst::cur_group_bases = list();
+    asmst.cur_locals = func.locals;
+    asmst.cur_local_groups = func.local_groups;
+    asmst.cur_ret = func.ret;
+    asmst.cur_end = label_new(".Lend_");
+    asmst.body = list();
+    asmst.loop_breaks = list();
+    asmst.loop_continues = list();
+    asmst.cur_group_bases = list();
     var next_slot = len(func.locals);
     var gi = 0;
     while gi < len(func.local_groups) {
         let grp = list_get(func.local_groups, gi);
-        push(@asmst::cur_group_bases, next_slot);
+        push(asmst.cur_group_bases, next_slot);
         var words = len(grp.fields);
         if words < 1 {
             words = 1;
@@ -1553,11 +1553,11 @@ fun emit_function(func: HirFunction, symbol: String, is_main_export: Bool, is_in
         next_slot = next_slot + words;
         gi = gi + 1;
     }
-    @asmst::temp_next = next_slot;
+    asmst.temp_next = next_slot;
 
     if is_init {
         var g = 0;
-        while g < len(@asmst::global_groups) {
+        while g < len(asmst.global_groups) {
             let words = global_group_words(g);
             emit("  lea rdi, [rip + veyr_group_" + to_string(g) + "]");
             emit("  mov rsi, " + to_string(words * 8));
@@ -1576,7 +1576,7 @@ fun emit_function(func: HirFunction, symbol: String, is_main_export: Bool, is_in
         emit("  xor eax, eax");
     }
 
-    let total_slots = @asmst::temp_next;
+    let total_slots = asmst.temp_next;
     let frame = ((total_slots * 8 + 15) / 16) * 16;
 
     if is_init {
@@ -1625,11 +1625,11 @@ fun emit_function(func: HirFunction, symbol: String, is_main_export: Bool, is_in
     }
 
     var bi = 0;
-    while bi < len(@asmst::body) {
-        push(@asmst::out_lines, list_get(@asmst::body, bi));
+    while bi < len(asmst.body) {
+        push(asmst.out_lines, list_get(asmst.body, bi));
         bi = bi + 1;
     }
-    push_out(@asmst::cur_end + ":");
+    push_out(asmst.cur_end + ":");
     push_out("  leave");
     push_out("  ret");
 }
@@ -1652,15 +1652,15 @@ fun byte_list(text: String) -> String {
 }
 
 fun emit_program(program: HirProgram) -> String {
-    @asmst::out_lines = list();
-    @asmst::strings = list();
-    @asmst::floats = list();
-    @asmst::label_next = 0;
-    @asmst::temp_next = 0;
-    @asmst::structs = program.structs;
-    @asmst::enums = program.enums;
-    @asmst::global_groups = program.groups;
-    @asmst::func_symbols = list();
+    asmst.out_lines = list();
+    asmst.strings = list();
+    asmst.floats = list();
+    asmst.label_next = 0;
+    asmst.temp_next = 0;
+    asmst.structs = program.structs;
+    asmst.enums = program.enums;
+    asmst.global_groups = program.groups;
+    asmst.func_symbols = list();
     var i = 0;
     while i < len(program.functions) {
         let func = list_get(program.functions, i);
@@ -1668,7 +1668,7 @@ fun emit_program(program: HirProgram) -> String {
         if func.name == "main" {
             sym = "veyr_main";
         }
-        push(@asmst::func_symbols, sym);
+        push(asmst.func_symbols, sym);
         i = i + 1;
     }
     push_out(".intel_syntax noprefix");
@@ -1676,7 +1676,7 @@ fun emit_program(program: HirProgram) -> String {
     i = 0;
     while i < len(program.functions) {
         let func = list_get(program.functions, i);
-        let sym = list_get(@asmst::func_symbols, i);
+        let sym = list_get(asmst.func_symbols, i);
         var is_main = false;
         if func.name == "main" {
             is_main = true;
@@ -1731,8 +1731,8 @@ fun emit_program(program: HirProgram) -> String {
     }
     push_out(".section .rodata");
     var s = 0;
-    while s < len(@asmst::strings) {
-        let text = list_get(@asmst::strings, s);
+    while s < len(asmst.strings) {
+        let text = list_get(asmst.strings, s);
         push_out(".Lstr" + to_string(s) + ":");
         push_out("  .quad " + to_string(len(text)));
         push_out("  .byte " + byte_list(text));
@@ -1740,11 +1740,11 @@ fun emit_program(program: HirProgram) -> String {
     }
     push_out(".align 8");
     var f = 0;
-    while f < len(@asmst::floats) {
+    while f < len(asmst.floats) {
         push_out(".LCf" + to_string(f) + ":");
-        push_out("  .quad " + list_get(@asmst::floats, f));
+        push_out("  .quad " + list_get(asmst.floats, f));
         f = f + 1;
     }
     push_out(".section .note.GNU-stack,\"\",@progbits");
-    join(@asmst::out_lines)
+    join(asmst.out_lines)
 }

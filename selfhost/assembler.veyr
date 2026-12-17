@@ -394,18 +394,18 @@ fun ag_parse_operand(raw: String) -> Operand {
 // --- Output byte sink ------------------------------------------------------
 
 fun ag_byte(value: Int) {
-    if @asmgen::emit_now {
-        if @asmgen::sec == 0 {
-            __veyr_store8(@asmgen::out_base + @asmgen::text_base + @asmgen::off, value);
-        } else if @asmgen::sec == 1 {
-            __veyr_store8(@asmgen::out_base + @asmgen::rodata_base + @asmgen::off, value);
+    if asmgen.emit_now {
+        if asmgen.sec == 0 {
+            __veyr_store8(asmgen.out_base + asmgen.text_base + asmgen.off, value);
+        } else if asmgen.sec == 1 {
+            __veyr_store8(asmgen.out_base + asmgen.rodata_base + asmgen.off, value);
         }
     }
-    @asmgen::off = @asmgen::off + 1;
+    asmgen.off = asmgen.off + 1;
 }
 
 fun ag_raw_byte(pos: Int, value: Int) {
-    __veyr_store8(@asmgen::out_base + pos, value);
+    __veyr_store8(asmgen.out_base + pos, value);
 }
 
 fun ag_raw_u16(pos: Int, value: Int) {
@@ -497,21 +497,21 @@ fun ag_scale_bits(scale: Int) -> Int {
 }
 
 fun ag_current_vaddr() -> Int {
-    if @asmgen::sec == 0 {
-        return @asmgen::text_vaddr + @asmgen::off;
+    if asmgen.sec == 0 {
+        return asmgen.text_vaddr + asmgen.off;
     }
-    if @asmgen::sec == 1 {
-        return @asmgen::rodata_vaddr + @asmgen::off;
+    if asmgen.sec == 1 {
+        return asmgen.rodata_vaddr + asmgen.off;
     }
-    return @asmgen::bss_vaddr + @asmgen::off;
+    return asmgen.bss_vaddr + asmgen.off;
 }
 
 fun ag_current_file_pos() -> Int {
-    if @asmgen::sec == 0 {
-        return @asmgen::text_base + @asmgen::off;
+    if asmgen.sec == 0 {
+        return asmgen.text_base + asmgen.off;
     }
-    if @asmgen::sec == 1 {
-        return @asmgen::rodata_base + @asmgen::off;
+    if asmgen.sec == 1 {
+        return asmgen.rodata_base + asmgen.off;
     }
     return -1;
 }
@@ -522,7 +522,7 @@ fun ag_emit_mem(reg_field: Int, op: Operand) {
     if op.mem_kind == 1 {
         ag_byte((reg_field % 8) * 8 + 5);
         var rel = 0;
-        if @asmgen::emit_now {
+        if asmgen.emit_now {
             let target = ag_label_vaddr(op.sym);
             rel = target - (ag_current_vaddr() + 4);
         }
@@ -559,22 +559,22 @@ fun ag_hash_text(name: String) -> Int {
 }
 
 fun ag_label_find(name: String) -> Int {
-    if @asmgen::hash_cap == 0 {
+    if asmgen.hash_cap == 0 {
         return -1;
     }
-    let bucket = ag_hash_text(name) % @asmgen::hash_cap;
+    let bucket = ag_hash_text(name) % asmgen.hash_cap;
     var pos = bucket;
     var probes = 0;
-    while probes < @asmgen::hash_cap {
-        let slot = list_get(@asmgen::hash_tab, pos);
+    while probes < asmgen.hash_cap {
+        let slot = list_get(asmgen.hash_tab, pos);
         if slot == 0 {
             return -1;
         }
         let idx = slot - 1;
-        if list_get(@asmgen::label_names, idx) == name {
+        if list_get(asmgen.label_names, idx) == name {
             return idx;
         }
-        pos = (pos + 1) % @asmgen::hash_cap;
+        pos = (pos + 1) % asmgen.hash_cap;
         probes = probes + 1;
     }
     return -1;
@@ -587,16 +587,16 @@ fun ag_hash_rebuild(new_cap: Int) {
         push(tab, 0);
         i = i + 1;
     }
-    @asmgen::hash_tab = tab;
-    @asmgen::hash_cap = new_cap;
+    asmgen.hash_tab = tab;
+    asmgen.hash_cap = new_cap;
     var idx = 0;
-    while idx < @asmgen::label_count {
-        let name = list_get(@asmgen::label_names, idx);
+    while idx < asmgen.label_count {
+        let name = list_get(asmgen.label_names, idx);
         var pos = ag_hash_text(name) % new_cap;
-        while list_get(@asmgen::hash_tab, pos) != 0 {
+        while list_get(asmgen.hash_tab, pos) != 0 {
             pos = (pos + 1) % new_cap;
         }
-        list_set(@asmgen::hash_tab, pos, idx + 1);
+        list_set(asmgen.hash_tab, pos, idx + 1);
         idx = idx + 1;
     }
 }
@@ -605,23 +605,23 @@ fun ag_label_define(name: String, sec: Int, off: Int) {
     if ag_label_find(name) >= 0 {
         return;
     }
-    if @asmgen::label_count + 1 > (@asmgen::hash_cap / 2) {
+    if asmgen.label_count + 1 > (asmgen.hash_cap / 2) {
         var new_cap = 1024;
-        if @asmgen::hash_cap > 0 {
-            new_cap = @asmgen::hash_cap * 2;
+        if asmgen.hash_cap > 0 {
+            new_cap = asmgen.hash_cap * 2;
         }
         ag_hash_rebuild(new_cap);
     }
-    let idx = @asmgen::label_count;
-    push(@asmgen::label_names, name);
-    push(@asmgen::label_secs, sec);
-    push(@asmgen::label_offs, off);
-    @asmgen::label_count = idx + 1;
-    var pos = ag_hash_text(name) % @asmgen::hash_cap;
-    while list_get(@asmgen::hash_tab, pos) != 0 {
-        pos = (pos + 1) % @asmgen::hash_cap;
+    let idx = asmgen.label_count;
+    push(asmgen.label_names, name);
+    push(asmgen.label_secs, sec);
+    push(asmgen.label_offs, off);
+    asmgen.label_count = idx + 1;
+    var pos = ag_hash_text(name) % asmgen.hash_cap;
+    while list_get(asmgen.hash_tab, pos) != 0 {
+        pos = (pos + 1) % asmgen.hash_cap;
     }
-    list_set(@asmgen::hash_tab, pos, idx + 1);
+    list_set(asmgen.hash_tab, pos, idx + 1);
 }
 
 fun ag_label_vaddr(name: String) -> Int {
@@ -629,41 +629,41 @@ fun ag_label_vaddr(name: String) -> Int {
     if idx < 0 {
         panic("assembler: unknown label " + name);
     }
-    let sec = list_get(@asmgen::label_secs, idx);
-    let off = list_get(@asmgen::label_offs, idx);
+    let sec = list_get(asmgen.label_secs, idx);
+    let off = list_get(asmgen.label_offs, idx);
     if sec == 0 {
-        return @asmgen::text_vaddr + off;
+        return asmgen.text_vaddr + off;
     }
     if sec == 1 {
-        return @asmgen::rodata_vaddr + off;
+        return asmgen.rodata_vaddr + off;
     }
-    @asmgen::bss_vaddr + off
+    asmgen.bss_vaddr + off
 }
 
 // --- Sections and directives ----------------------------------------------
 
 fun ag_save_sec_size() {
-    if @asmgen::sec == 0 {
-        @asmgen::size_text = @asmgen::off;
-    } else if @asmgen::sec == 1 {
-        @asmgen::size_rodata = @asmgen::off;
+    if asmgen.sec == 0 {
+        asmgen.size_text = asmgen.off;
+    } else if asmgen.sec == 1 {
+        asmgen.size_rodata = asmgen.off;
     } else {
-        @asmgen::size_bss = @asmgen::off;
+        asmgen.size_bss = asmgen.off;
     }
 }
 
 fun ag_switch_sec(new_sec: Int) {
-    if new_sec == @asmgen::sec {
+    if new_sec == asmgen.sec {
         return;
     }
     ag_save_sec_size();
-    @asmgen::sec = new_sec;
+    asmgen.sec = new_sec;
     if new_sec == 0 {
-        @asmgen::off = @asmgen::size_text;
+        asmgen.off = asmgen.size_text;
     } else if new_sec == 1 {
-        @asmgen::off = @asmgen::size_rodata;
+        asmgen.off = asmgen.size_rodata;
     } else {
-        @asmgen::off = @asmgen::size_bss;
+        asmgen.off = asmgen.size_bss;
     }
 }
 
@@ -671,7 +671,7 @@ fun ag_align(n: Int) {
     if n <= 1 {
         return;
     }
-    while @asmgen::off % n != 0 {
+    while asmgen.off % n != 0 {
         ag_byte(0);
     }
 }
@@ -831,7 +831,7 @@ fun ag_emit_rel32(opcode1: Int, opcode2: Int, target: String) {
         ag_byte(opcode2);
     }
     var rel = 0;
-    if @asmgen::emit_now {
+    if asmgen.emit_now {
         let target_addr = ag_label_vaddr(target);
         rel = target_addr - (ag_current_vaddr() + 4);
     }
@@ -1239,7 +1239,7 @@ fun ag_process_line(line: String) {
     }
     if byte_at(text, len(text) - 1) == 58 {
         let name = ag_trim(slice(text, 0, len(text) - 1));
-        ag_label_define(name, @asmgen::sec, @asmgen::off);
+        ag_label_define(name, asmgen.sec, asmgen.off);
         return;
     }
     if byte_at(text, 0) == 46 {
@@ -1250,18 +1250,18 @@ fun ag_process_line(line: String) {
 }
 
 fun ag_reset_for_pass(lines: List<String>) {
-    @asmgen::lines = lines;
-    @asmgen::sec = 0;
-    @asmgen::off = 0;
-    @asmgen::size_text = 0;
-    @asmgen::size_rodata = 0;
-    @asmgen::size_bss = 0;
+    asmgen.lines = lines;
+    asmgen.sec = 0;
+    asmgen.off = 0;
+    asmgen.size_text = 0;
+    asmgen.size_rodata = 0;
+    asmgen.size_bss = 0;
 }
 
 fun ag_run_pass() {
     var i = 0;
-    while i < len(@asmgen::lines) {
-        ag_process_line(list_get(@asmgen::lines, i));
+    while i < len(asmgen.lines) {
+        ag_process_line(list_get(asmgen.lines, i));
         i = i + 1;
     }
     ag_save_sec_size();
@@ -1277,7 +1277,7 @@ fun ag_write_file(output_path: String, size: Int) -> Bool {
     }
     var written = 0;
     while written < size {
-        let n = __veyr_syscall6(1, fd, @asmgen::out_base + written, size - written, 0, 0, 0);
+        let n = __veyr_syscall6(1, fd, asmgen.out_base + written, size - written, 0, 0, 0);
         if n <= 0 {
             __veyr_syscall6(3, fd, 0, 0, 0, 0, 0);
             __veyr_syscall6(87, tmp_ptr, 0, 0, 0, 0, 0);
@@ -1301,20 +1301,20 @@ fun ag_write_file(output_path: String, size: Int) -> Bool {
 
 fun assemble_to_file(asm_text: String, output_path: String) -> Bool {
     let lines = ag_split_lines(asm_text);
-    @asmgen::label_names = list();
-    @asmgen::label_secs = list();
-    @asmgen::label_offs = list();
-    @asmgen::label_count = 0;
-    @asmgen::hash_cap = 0;
-    @asmgen::hash_tab = list();
+    asmgen.label_names = list();
+    asmgen.label_secs = list();
+    asmgen.label_offs = list();
+    asmgen.label_count = 0;
+    asmgen.hash_cap = 0;
+    asmgen.hash_tab = list();
     ag_hash_rebuild(1024);
 
     ag_reset_for_pass(lines);
-    @asmgen::emit_now = false;
+    asmgen.emit_now = false;
     ag_run_pass();
-    let text_size = @asmgen::size_text;
-    let rodata_size = @asmgen::size_rodata;
-    let bss_size = @asmgen::size_bss;
+    let text_size = asmgen.size_text;
+    let rodata_size = asmgen.size_rodata;
+    let bss_size = asmgen.size_bss;
 
     let text_off = 128;
     let rodata_off = ((text_off + text_size + 15) / 16) * 16;
@@ -1322,19 +1322,19 @@ fun assemble_to_file(asm_text: String, output_path: String) -> Bool {
     let file_len = rodata_off + rodata_size;
     let mem_len = bss_off + bss_size;
     let vbase = 4194304;
-    @asmgen::text_base = text_off;
-    @asmgen::rodata_base = rodata_off;
-    @asmgen::bss_base = bss_off;
-    @asmgen::text_vaddr = vbase + text_off;
-    @asmgen::rodata_vaddr = vbase + rodata_off;
-    @asmgen::bss_vaddr = vbase + bss_off;
+    asmgen.text_base = text_off;
+    asmgen.rodata_base = rodata_off;
+    asmgen.bss_base = bss_off;
+    asmgen.text_vaddr = vbase + text_off;
+    asmgen.rodata_vaddr = vbase + rodata_off;
+    asmgen.bss_vaddr = vbase + bss_off;
 
     let mem = __veyr_syscall6(9, 0, file_len, 3, 34, -1, 0);
     if mem < 0 {
         return false;
     }
-    @asmgen::out_base = mem;
-    @asmgen::emit_now = true;
+    asmgen.out_base = mem;
+    asmgen.emit_now = true;
 
     // ELF64 header.
     ag_raw_byte(0, 127);
@@ -1369,7 +1369,7 @@ fun assemble_to_file(asm_text: String, output_path: String) -> Bool {
     ag_raw_u64(112, 4096);
 
     ag_reset_for_pass(lines);
-    @asmgen::emit_now = true;
+    asmgen.emit_now = true;
     ag_run_pass();
     ag_write_file(output_path, file_len)
 }

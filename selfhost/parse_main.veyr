@@ -8,25 +8,25 @@ import "./parser.veyr";
 
 fun tail_label(tail: ExprOpt) -> String {
     match tail {
-        ExprOpt::NoExpr => "no",
-        ExprOpt::SomeExpr(_) => "yes",
+        ExprOpt.NoExpr => "no",
+        ExprOpt.SomeExpr(_) => "yes",
     }
 }
 
 fun summarize_item(item: Item) -> String {
     match item.kind {
-        ItemKind::FunctionItem(f) => "fun " + f.name.name
+        ItemKind.FunctionItem(f) => "fun " + f.name.name
             + " params=" + to_string(len(f.params))
             + " stmts=" + to_string(len(f.body.stmts))
             + " tail=" + tail_label(f.body.tail),
-        ItemKind::StructItem(s) => "struct " + s.name.name
+        ItemKind.StructItem(s) => "struct " + s.name.name
             + " fields=" + to_string(len(s.fields)),
-        ItemKind::EnumItem(e) => "enum " + e.name.name
+        ItemKind.EnumItem(e) => "enum " + e.name.name
             + " variants=" + to_string(len(e.variants)),
-        ItemKind::GroupItem(g) => "group " + g.name.name
+        ItemKind.GroupItem(g) => "group " + g.name.name
             + " members=" + to_string(len(g.fields)),
-        ItemKind::ImportItem(i) => "import " + i.path,
-        ItemKind::ErrorItem => "error-item",
+        ItemKind.ImportItem(i) => "import " + i.path,
+        ItemKind.ErrorItem => "error-item",
     }
 }
 

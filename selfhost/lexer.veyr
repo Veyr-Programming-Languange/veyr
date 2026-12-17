@@ -71,22 +71,23 @@ fun keyword_kind(text: String) -> TokenKind {
     // Word-form operators lex to the same tokens as their symbolic forms,
     // matching the reference lexer.
     if text == "and" {
-        return TokenKind::PunctTok("&&");
+        return TokenKind.PunctTok("&&");
     }
     if text == "or" {
-        return TokenKind::PunctTok("||");
+        return TokenKind.PunctTok("||");
     }
     if text == "not" {
-        return TokenKind::PunctTok("!");
+        return TokenKind.PunctTok("!");
     }
     if text == "fun" or text == "let" or text == "var" or text == "if"
         or text == "else" or text == "while" or text == "match"
         or text == "struct" or text == "enum" or text == "group"
-        or text == "import" or text == "return" or text == "break"
+        or text == "import" or text == "for" or text == "in"
+        or text == "return" or text == "break"
         or text == "continue" or text == "true" or text == "false" {
-        return TokenKind::KeywordTok(text);
+        return TokenKind.KeywordTok(text);
     }
-    TokenKind::IdentTok(text)
+    TokenKind.IdentTok(text)
 }
 
 fun parse_int_text(text: String) -> Int {
@@ -395,7 +396,7 @@ fun scan_number(src: String, start: Int) -> NumberScan {
     var pos = start;
     var is_float = false;
     var error = "";
-    var kind = TokenKind::IntTok(0);
+    var kind = TokenKind.IntTok(0);
 
     if byte_of(src, pos) == 48 {
         let prefix = byte_of(src, pos + 1);
@@ -443,7 +444,7 @@ fun scan_number(src: String, start: Int) -> NumberScan {
                 }
                 error = "invalid suffix on numeric literal";
             }
-            return NumberScan { pos: pos, kind: TokenKind::IntTok(value), error: error };
+            return NumberScan { pos: pos, kind: TokenKind.IntTok(value), error: error };
         }
     }
 
@@ -475,9 +476,9 @@ fun scan_number(src: String, start: Int) -> NumberScan {
     }
     let raw = slice(src, start, pos);
     if is_float {
-        kind = TokenKind::FloatTok(parse_float_text(raw));
+        kind = TokenKind.FloatTok(parse_float_text(raw));
     } else {
-        kind = TokenKind::IntTok(parse_int_text(raw));
+        kind = TokenKind.IntTok(parse_int_text(raw));
     }
     if is_alpha(byte_of(src, pos)) {
         while is_alnum(byte_of(src, pos)) {
@@ -488,66 +489,86 @@ fun scan_number(src: String, start: Int) -> NumberScan {
     NumberScan { pos: pos, kind: kind, error: error }
 }
 
-fun scan_string(src: String, start: Int) -> StringScan {
-    var pos = start + 1;
-    var value = "";
+group lx {
+    var src = "";
+    var pos = 0;
+    var tokens: List<Token> = list();
     var errors: List<String> = list();
-    var terminated = false;
-    while pos < len(src) {
-        let b = byte_at(src, pos);
-        if b == 10 or b == 13 {
-            break;
-        }
-        if b == 34 {
-            pos = pos + 1;
-            terminated = true;
-            break;
-        }
-        if b == 92 {
-            pos = pos + 1;
-            if pos >= len(src) {
-                break;
-            }
-            let esc = byte_at(src, pos);
-            if esc == 110 {
-                value = value + "\n";
-                pos = pos + 1;
-            } else if esc == 114 {
-                value = value + "\r";
-                pos = pos + 1;
-            } else if esc == 116 {
-                value = value + "\t";
-                pos = pos + 1;
-            } else if esc == 92 {
-                value = value + "\\";
-                pos = pos + 1;
-            } else if esc == 34 {
-                value = value + "\"";
-                pos = pos + 1;
-            } else if esc == 39 {
-                value = value + "'";
-                pos = pos + 1;
-            } else if esc == 48 {
-                push(errors, "NUL bytes are not allowed in string literals");
-                value = value + "0";
-                pos = pos + 1;
-            } else {
-                push(errors, "unknown escape sequence");
-                value = value + byte_to_string(esc);
-                pos = pos + 1;
-            }
-        } else {
-            value = value + byte_to_string(b);
-            pos = pos + 1;
-        }
-    }
-    if not terminated {
-        push(errors, "unterminated string literal");
-    }
-    StringScan { pos: pos, kind: TokenKind::StringTok(value), errors: errors }
 }
 
-fun two_char_punct(a: Int, b: Int) -> String {
+fun lx_byte(src: String, offset: Int) -> Int {
+    byte_of(src, lx.pos + offset)
+}
+
+fun lx_push(kind: TokenKind, start: Int) {
+    push(lx.tokens, Token { kind: kind, start: start, end: lx.pos });
+}
+
+fun lx_push_at(kind: TokenKind, start: Int, end: Int) {
+    push(lx.tokens, Token { kind: kind, start: start, end: end });
+}
+
+fun lx_error(message: String) {
+    push(lx.errors, message);
+}
+
+fun lx_skip_trivia(emit_newlines: Bool) {
+    while true {
+        while lx.pos < len(lx.src) {
+            let b = byte_at(lx.src, lx.pos);
+            if b == 10 {
+                let start = lx.pos;
+                lx.pos = lx.pos + 1;
+                if emit_newlines {
+                    lx_push(TokenKind.NewlineTok, start);
+                }
+            } else if is_ws(b) {
+                lx.pos = lx.pos + 1;
+            } else {
+                break;
+            }
+        }
+        if lx_byte(lx.src, 0) == 47 and lx_byte(lx.src, 1) == 47 {
+            while lx.pos < len(lx.src) and byte_at(lx.src, lx.pos) != 10 {
+                lx.pos = lx.pos + 1;
+            }
+            continue;
+        }
+        if lx_byte(lx.src, 0) == 47 and lx_byte(lx.src, 1) == 42 {
+            let start = lx.pos;
+            lx.pos = lx.pos + 2;
+            var depth = 1;
+            var had_newline = false;
+            while depth > 0 {
+                if lx.pos >= len(lx.src) {
+                    lx_error("unterminated block comment at byte " + to_string(start));
+                    return;
+                }
+                let b0 = byte_at(lx.src, lx.pos);
+                let b1 = lx_byte(lx.src, 1);
+                if b0 == 47 and b1 == 42 {
+                    lx.pos = lx.pos + 2;
+                    depth = depth + 1;
+                } else if b0 == 42 and b1 == 47 {
+                    lx.pos = lx.pos + 2;
+                    depth = depth - 1;
+                } else {
+                    if b0 == 10 {
+                        had_newline = true;
+                    }
+                    lx.pos = lx.pos + 1;
+                }
+            }
+            if had_newline and emit_newlines {
+                lx_push_at(TokenKind.NewlineTok, lx.pos, lx.pos);
+            }
+            continue;
+        }
+        return;
+    }
+}
+
+fun lx_two_char_punct(a: Int, b: Int) -> String {
     if a == 45 and b == 62 {
         return "->";
     }
@@ -575,10 +596,13 @@ fun two_char_punct(a: Int, b: Int) -> String {
     if a == 124 and b == 124 {
         return "||";
     }
+    if a == 46 and b == 46 {
+        return "..";
+    }
     ""
 }
 
-fun one_char_punct(b: Int) -> String {
+fun lx_one_char_punct(b: Int) -> String {
     if b == 40 {
         return "(";
     }
@@ -586,10 +610,10 @@ fun one_char_punct(b: Int) -> String {
         return ")";
     }
     if b == 123 {
-        return "{";
+        return "{{";
     }
     if b == 125 {
-        return "}";
+        return "}}";
     }
     if b == 44 {
         return ",";
@@ -636,92 +660,194 @@ fun one_char_punct(b: Int) -> String {
     ""
 }
 
-fun lex(src: String) -> LexResult {
-    group st {
-        var pos = 0;
-        var tokens: List<Token> = list();
-        var errors: List<String> = list();
+fun lx_interp_expr() {
+    var depth = 0;
+    while true {
+        lx_skip_trivia(false);
+        if lx.pos >= len(lx.src) {
+            let at = lx.pos;
+            lx_error("unterminated string interpolation at byte " + to_string(at));
+            lx_push_at(TokenKind.PunctTok("}}"), at, at);
+            return;
+        }
+        let c = byte_at(lx.src, lx.pos);
+        if c == 125 and depth == 0 {
+            let at = lx.pos;
+            lx.pos = lx.pos + 1;
+            lx_push(TokenKind.PunctTok("}}"), at);
+            return;
+        }
+        if c == 123 {
+            depth = depth + 1;
+        } else if c == 125 {
+            depth = depth - 1;
+        }
+        lx_single_token();
     }
-    while @st::pos < len(src) {
-        let b = byte_at(src, @st::pos);
-        if is_ws(b) {
-            @st::pos = @st::pos + 1;
-            continue;
+}
+
+fun lx_string() {
+    let start = lx.pos;
+    lx.pos = lx.pos + 1;
+    var value = "";
+    var any_interp = false;
+    var seg_start = start;
+    var terminated = false;
+    while true {
+        if lx.pos >= len(lx.src) {
+            break;
         }
-        if b == 47 and byte_of(src, @st::pos + 1) == 47 {
-            while @st::pos < len(src) and byte_at(src, @st::pos) != 10 {
-                @st::pos = @st::pos + 1;
-            }
-            continue;
-        }
-        if b == 47 and byte_of(src, @st::pos + 1) == 42 {
-            let start = @st::pos;
-            @st::pos = @st::pos + 2;
-            var depth = 1;
-            while depth > 0 and @st::pos < len(src) {
-                if byte_at(src, @st::pos) == 47 and byte_of(src, @st::pos + 1) == 42 {
-                    @st::pos = @st::pos + 2;
-                    depth = depth + 1;
-                } else if byte_at(src, @st::pos) == 42 and byte_of(src, @st::pos + 1) == 47 {
-                    @st::pos = @st::pos + 2;
-                    depth = depth - 1;
-                } else {
-                    @st::pos = @st::pos + 1;
-                }
-            }
-            if depth > 0 {
-                push(@st::errors, "unterminated block comment at byte " + to_string(start));
-            }
-            continue;
-        }
-        let start = @st::pos;
-        if is_alpha(b) {
-            while @st::pos < len(src) and is_alnum(byte_at(src, @st::pos)) {
-                @st::pos = @st::pos + 1;
-            }
-            let text = slice(src, start, @st::pos);
-            var kind = keyword_kind(text);
-            if text == "_" {
-                kind = TokenKind::Underscore;
-            }
-            push(@st::tokens, Token { kind: kind, start: start, end: @st::pos });
-            continue;
-        }
-        if is_digit(b) {
-            let scan = scan_number(src, start);
-            @st::pos = scan.pos;
-            push(@st::tokens, Token { kind: scan.kind, start: start, end: scan.pos });
-            if len(scan.error) > 0 {
-                push(@st::errors, scan.error);
-            }
-            continue;
+        let b = byte_at(lx.src, lx.pos);
+        if b == 10 or b == 13 {
+            break;
         }
         if b == 34 {
-            let scan = scan_string(src, start);
-            @st::pos = scan.pos;
-            push(@st::tokens, Token { kind: scan.kind, start: start, end: scan.pos });
-            var e = 0;
-            while e < len(scan.errors) {
-                push(@st::errors, list_get(scan.errors, e));
-                e = e + 1;
+            lx.pos = lx.pos + 1;
+            terminated = true;
+            break;
+        }
+        if b == 123 and lx_byte(lx.src, 1) == 123 {
+            lx.pos = lx.pos + 2;
+            value = value + "{{";
+            continue;
+        }
+        if b == 125 and lx_byte(lx.src, 1) == 125 {
+            lx.pos = lx.pos + 2;
+            value = value + "}}";
+            continue;
+        }
+        if b == 123 {
+            lx.pos = lx.pos + 1;
+            let end = lx.pos;
+            let text = value;
+            var kind = TokenKind.InterpStartTok(text);
+            if any_interp {
+                kind = TokenKind.InterpMidTok(text);
+            }
+            any_interp = true;
+            lx_push_at(kind, seg_start, end);
+            lx_interp_expr();
+            seg_start = lx.pos;
+            value = "";
+            continue;
+        }
+        if b == 92 {
+            lx.pos = lx.pos + 1;
+            if lx.pos >= len(lx.src) {
+                break;
+            }
+            let esc = byte_at(lx.src, lx.pos);
+            if esc == 110 {
+                value = value + "\n";
+                lx.pos = lx.pos + 1;
+            } else if esc == 114 {
+                value = value + "\r";
+                lx.pos = lx.pos + 1;
+            } else if esc == 116 {
+                value = value + "\t";
+                lx.pos = lx.pos + 1;
+            } else if esc == 92 {
+                value = value + "\\";
+                lx.pos = lx.pos + 1;
+            } else if esc == 34 {
+                value = value + "\"";
+                lx.pos = lx.pos + 1;
+            } else if esc == 39 {
+                value = value + "'";
+                lx.pos = lx.pos + 1;
+            } else if esc == 123 {
+                value = value + "{{";
+                lx.pos = lx.pos + 1;
+            } else if esc == 125 {
+                value = value + "}}";
+                lx.pos = lx.pos + 1;
+            } else if esc == 48 {
+                lx.pos = lx.pos + 1;
+                lx_error("NUL bytes are not allowed in string literals");
+                value = value + "0";
+            } else {
+                lx.pos = lx.pos + 1;
+                lx_error("unknown escape sequence");
+                value = value + byte_to_string(esc);
             }
             continue;
         }
-        let two = two_char_punct(b, byte_of(src, @st::pos + 1));
-        if len(two) > 0 {
-            @st::pos = @st::pos + 2;
-            push(@st::tokens, Token { kind: TokenKind::PunctTok(two), start: start, end: @st::pos });
-            continue;
-        }
-        let one = one_char_punct(b);
-        if len(one) > 0 {
-            @st::pos = @st::pos + 1;
-            push(@st::tokens, Token { kind: TokenKind::PunctTok(one), start: start, end: @st::pos });
-            continue;
-        }
-        @st::pos = @st::pos + 1;
-        push(@st::errors, "unexpected character at byte " + to_string(start));
+        value = value + byte_to_string(b);
+        lx.pos = lx.pos + 1;
     }
-    push(@st::tokens, Token { kind: TokenKind::EofTok, start: @st::pos, end: @st::pos });
-    LexResult { tokens: @st::tokens, errors: @st::errors }
+    if not terminated {
+        lx_error("unterminated string literal");
+    }
+    let end = lx.pos;
+    if any_interp {
+        lx_push_at(TokenKind.InterpEndTok(value), seg_start, end);
+    } else {
+        lx_push_at(TokenKind.StringTok(value), start, end);
+    }
+}
+
+fun lx_single_token() {
+    let c = byte_at(lx.src, lx.pos);
+    let start = lx.pos;
+    if is_alpha(c) {
+        lx.pos = lx.pos + 1;
+        while lx.pos < len(lx.src) and is_alnum(byte_at(lx.src, lx.pos)) {
+            lx.pos = lx.pos + 1;
+        }
+        let text = slice(lx.src, start, lx.pos);
+        var kind = keyword_kind(text);
+        if text == "_" {
+            kind = TokenKind.Underscore;
+        }
+        lx_push(kind, start);
+        return;
+    }
+    if is_digit(c) {
+        let scan = scan_number(lx.src, start);
+        lx.pos = scan.pos;
+        lx_push(scan.kind, start);
+        if len(scan.error) > 0 {
+            lx_error(scan.error);
+        }
+        return;
+    }
+    if c == 34 {
+        lx_string();
+        return;
+    }
+    if c == 46 and lx_byte(lx.src, 1) == 46 and lx_byte(lx.src, 2) == 61 {
+        lx.pos = lx.pos + 3;
+        lx_push(TokenKind.PunctTok("..="), start);
+        return;
+    }
+    let two = lx_two_char_punct(c, lx_byte(lx.src, 1));
+    if len(two) > 0 {
+        lx.pos = lx.pos + 2;
+        lx_push(TokenKind.PunctTok(two), start);
+        return;
+    }
+    let one = lx_one_char_punct(c);
+    if len(one) > 0 {
+        lx.pos = lx.pos + 1;
+        lx_push(TokenKind.PunctTok(one), start);
+        return;
+    }
+    lx.pos = lx.pos + 1;
+    lx_error("unexpected character at byte " + to_string(start));
+}
+
+fun lex(src: String) -> LexResult {
+    lx.src = src;
+    lx.pos = 0;
+    lx.tokens = list();
+    lx.errors = list();
+    while true {
+        lx_skip_trivia(true);
+        if lx.pos >= len(lx.src) {
+            break;
+        }
+        lx_single_token();
+    }
+    lx_push_at(TokenKind.EofTok, lx.pos, lx.pos);
+    LexResult { tokens: lx.tokens, errors: lx.errors }
 }

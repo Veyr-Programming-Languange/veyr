@@ -8,6 +8,12 @@ pub enum TokenKind {
     Int(i64),
     Float(f64),
     String(String),
+    /// Literal prefix of an interpolated string before its first `{expr}`.
+    InterpStart(String),
+    /// Literal segment between `}` and the next `{expr}` in an interpolated string.
+    InterpMid(String),
+    /// Literal suffix of an interpolated string after its last `{expr}`.
+    InterpEnd(String),
     Ident(String),
     Underscore,
 
@@ -18,11 +24,13 @@ pub enum TokenKind {
     If,
     Else,
     While,
+    For,
     Match,
     Struct,
     Enum,
     Group,
     Import,
+    In,
     Return,
     Break,
     Continue,
@@ -38,7 +46,10 @@ pub enum TokenKind {
     Colon,
     ColonColon,
     Semicolon,
+    Newline,
     Dot,
+    DotDot,
+    DotDotEq,
     At,
     Arrow,
     FatArrow,
@@ -69,6 +80,9 @@ impl TokenKind {
             TokenKind::Int(n) => format!("`{n}`"),
             TokenKind::Float(f) => format!("`{f}`"),
             TokenKind::String(_) => "string literal".to_string(),
+            TokenKind::InterpStart(_) | TokenKind::InterpMid(_) | TokenKind::InterpEnd(_) => {
+                "interpolated string".to_string()
+            }
             TokenKind::Ident(name) => format!("`{name}`"),
             TokenKind::Underscore => "`_`".to_string(),
             TokenKind::Fn => "`fun`".to_string(),
@@ -77,11 +91,13 @@ impl TokenKind {
             TokenKind::If => "`if`".to_string(),
             TokenKind::Else => "`else`".to_string(),
             TokenKind::While => "`while`".to_string(),
+            TokenKind::For => "`for`".to_string(),
             TokenKind::Match => "`match`".to_string(),
             TokenKind::Struct => "`struct`".to_string(),
             TokenKind::Enum => "`enum`".to_string(),
             TokenKind::Group => "`group`".to_string(),
             TokenKind::Import => "`import`".to_string(),
+            TokenKind::In => "`in`".to_string(),
             TokenKind::Return => "`return`".to_string(),
             TokenKind::Break => "`break`".to_string(),
             TokenKind::Continue => "`continue`".to_string(),
@@ -95,7 +111,10 @@ impl TokenKind {
             TokenKind::Colon => "`:`".to_string(),
             TokenKind::ColonColon => "`::`".to_string(),
             TokenKind::Semicolon => "`;`".to_string(),
+            TokenKind::Newline => "newline".to_string(),
             TokenKind::Dot => "`.`".to_string(),
+            TokenKind::DotDot => "`..`".to_string(),
+            TokenKind::DotDotEq => "`..=`".to_string(),
             TokenKind::At => "`@`".to_string(),
             TokenKind::Arrow => "`->`".to_string(),
             TokenKind::FatArrow => "`=>`".to_string(),
@@ -175,10 +194,21 @@ impl<'a> Lexer<'a> {
         self.tokens.push(Token { kind, span });
     }
 
-    fn skip_ws_and_comments(&mut self) {
+    /// Skip whitespace and comments. When `emit_newlines` is true, each line
+    /// break outside strings/comments (and one for a block comment that spans
+    /// lines) produces a `Newline` token so the parser can end statements by
+    /// line. Inside string interpolation expressions, newlines are plain
+    /// whitespace.
+    fn skip_trivia(&mut self, emit_newlines: bool) {
         loop {
             while let Some(c) = self.peek() {
-                if c.is_whitespace() {
+                if c == '\n' {
+                    let start = self.pos;
+                    self.bump();
+                    if emit_newlines {
+                        self.push(TokenKind::Newline, start);
+                    }
+                } else if c.is_whitespace() {
                     self.bump();
                 } else {
                     break;
@@ -186,10 +216,11 @@ impl<'a> Lexer<'a> {
             }
             if self.peek_byte() == Some(b'/') && self.src.as_bytes().get(self.pos + 1) == Some(&b'/')
             {
-                while let Some(c) = self.bump() {
+                while let Some(c) = self.peek() {
                     if c == '\n' {
                         break;
                     }
+                    self.bump();
                 }
                 continue;
             }
@@ -198,6 +229,7 @@ impl<'a> Lexer<'a> {
                 let start = self.pos;
                 self.pos += 2;
                 let mut depth = 1usize;
+                let mut had_newline = false;
                 while depth > 0 {
                     match (self.peek_byte(), self.src.as_bytes().get(self.pos + 1).copied()) {
                         (Some(b'/'), Some(b'*')) => {
@@ -208,6 +240,10 @@ impl<'a> Lexer<'a> {
                             self.pos += 2;
                             depth -= 1;
                         }
+                        (Some(b'\n'), _) => {
+                            had_newline = true;
+                            self.pos += 1;
+                        }
                         (Some(_), _) => {
                             self.bump();
                         }
@@ -216,6 +252,13 @@ impl<'a> Lexer<'a> {
                             return;
                         }
                     }
+                }
+                if had_newline && emit_newlines {
+                    let at = self.pos;
+                    self.tokens.push(Token {
+                        kind: TokenKind::Newline,
+                        span: Span::new(at, at),
+                    });
                 }
                 continue;
             }
@@ -245,11 +288,13 @@ impl<'a> Lexer<'a> {
             "if" => TokenKind::If,
             "else" => TokenKind::Else,
             "while" => TokenKind::While,
+            "for" => TokenKind::For,
             "match" => TokenKind::Match,
             "struct" => TokenKind::Struct,
             "enum" => TokenKind::Enum,
             "group" => TokenKind::Group,
             "import" => TokenKind::Import,
+            "in" => TokenKind::In,
             "return" => TokenKind::Return,
             "break" => TokenKind::Break,
             "continue" => TokenKind::Continue,
@@ -417,10 +462,12 @@ impl<'a> Lexer<'a> {
         }
     }
 
-    fn lex_string(&mut self) {
+    fn lex_string_tokens(&mut self) {
         let start = self.pos;
         self.bump(); // opening quote
         let mut value = String::new();
+        let mut any_interp = false;
+        let mut seg_start = start;
         let mut terminated = false;
         loop {
             match self.peek() {
@@ -430,6 +477,34 @@ impl<'a> Lexer<'a> {
                     self.bump();
                     terminated = true;
                     break;
+                }
+                Some('{') if self.peek_at(1) == Some('{') => {
+                    self.bump();
+                    self.bump();
+                    value.push('{');
+                }
+                Some('}') if self.peek_at(1) == Some('}') => {
+                    self.bump();
+                    self.bump();
+                    value.push('}');
+                }
+                Some('{') => {
+                    self.bump();
+                    let end = self.pos;
+                    let text = std::mem::take(&mut value);
+                    let kind = if any_interp {
+                        TokenKind::InterpMid(text)
+                    } else {
+                        TokenKind::InterpStart(text)
+                    };
+                    any_interp = true;
+                    self.tokens.push(Token {
+                        kind,
+                        span: Span::new(seg_start, end),
+                    });
+                    self.lex_interp_expr();
+                    seg_start = self.pos;
+                    value = String::new();
                 }
                 Some('\\') => {
                     self.bump();
@@ -457,6 +532,14 @@ impl<'a> Lexer<'a> {
                         Some('\'') => {
                             self.bump();
                             value.push('\'');
+                        }
+                        Some('{') => {
+                            self.bump();
+                            value.push('{');
+                        }
+                        Some('}') => {
+                            self.bump();
+                            value.push('}');
                         }
                         Some('0') => {
                             self.bump();
@@ -489,85 +572,136 @@ impl<'a> Lexer<'a> {
         if !terminated {
             self.error("unterminated string literal", start, self.pos);
         }
-        self.push(TokenKind::String(value), start);
+        let end = self.pos;
+        if any_interp {
+            self.tokens.push(Token {
+                kind: TokenKind::InterpEnd(value),
+                span: Span::new(seg_start, end),
+            });
+        } else {
+            self.tokens.push(Token {
+                kind: TokenKind::String(value),
+                span: Span::new(start, end),
+            });
+        }
+    }
+
+    fn lex_interp_expr(&mut self) {
+        let mut depth = 0usize;
+        loop {
+            self.skip_trivia(false);
+            let Some(c) = self.peek() else {
+                let at = self.pos;
+                self.error("unterminated string interpolation", at, at);
+                self.push(TokenKind::RBrace, at);
+                return;
+            };
+            if c == '}' && depth == 0 {
+                let at = self.pos;
+                self.bump();
+                self.push(TokenKind::RBrace, at);
+                return;
+            }
+            if c == '{' {
+                depth += 1;
+            } else if c == '}' {
+                depth -= 1;
+            }
+            self.lex_single_token();
+        }
+    }
+
+    fn lex_single_token(&mut self) {
+        let Some(c) = self.peek() else {
+            return;
+        };
+        let start = self.pos;
+        if c.is_ascii_alphabetic() || c == '_' {
+            self.lex_ident();
+            return;
+        }
+        if c.is_ascii_digit() {
+            self.lex_number();
+            return;
+        }
+        if c == '"' {
+            self.lex_string_tokens();
+            return;
+        }
+        let next = self.peek_at(1);
+        if c == '.' && next == Some('.') && self.peek_at(2) == Some('=') {
+            self.bump();
+            self.bump();
+            self.bump();
+            self.push(TokenKind::DotDotEq, start);
+            return;
+        }
+        let two = match (c, next) {
+            ('-', Some('>')) => Some(TokenKind::Arrow),
+            ('=', Some('>')) => Some(TokenKind::FatArrow),
+            (':', Some(':')) => Some(TokenKind::ColonColon),
+            ('=', Some('=')) => Some(TokenKind::EqEq),
+            ('!', Some('=')) => Some(TokenKind::NotEq),
+            ('<', Some('=')) => Some(TokenKind::Le),
+            ('>', Some('=')) => Some(TokenKind::Ge),
+            ('&', Some('&')) => Some(TokenKind::AndAnd),
+            ('|', Some('|')) => Some(TokenKind::OrOr),
+            ('.', Some('.')) => Some(TokenKind::DotDot),
+            _ => None,
+        };
+        if let Some(kind) = two {
+            self.bump();
+            self.bump();
+            self.push(kind, start);
+            return;
+        }
+        let single = match c {
+            '(' => Some(TokenKind::LParen),
+            ')' => Some(TokenKind::RParen),
+            '{' => Some(TokenKind::LBrace),
+            '}' => Some(TokenKind::RBrace),
+            ',' => Some(TokenKind::Comma),
+            ':' => Some(TokenKind::Colon),
+            ';' => Some(TokenKind::Semicolon),
+            '.' => Some(TokenKind::Dot),
+            '@' => Some(TokenKind::At),
+            '+' => Some(TokenKind::Plus),
+            '-' => Some(TokenKind::Minus),
+            '*' => Some(TokenKind::Star),
+            '/' => Some(TokenKind::Slash),
+            '%' => Some(TokenKind::Percent),
+            '=' => Some(TokenKind::Assign),
+            '<' => Some(TokenKind::Lt),
+            '>' => Some(TokenKind::Gt),
+            '!' => Some(TokenKind::Bang),
+            _ => None,
+        };
+        if let Some(kind) = single {
+            self.bump_byte();
+            self.push(kind, start);
+            return;
+        }
+        // Report and consume the full character so we always make progress.
+        self.bump();
+        let hint = match c {
+            '&' => " (did you mean `&&` or `and`?)",
+            '|' => " (did you mean `||` or `or`?)",
+            _ => "",
+        };
+        self.error(
+            format!("unexpected character `{}`{hint}", c.escape_default()),
+            start,
+            self.pos,
+        );
     }
 
     fn run(mut self) -> (Vec<Token>, Vec<Diagnostic>) {
         loop {
-            self.skip_ws_and_comments();
-            let Some(c) = self.peek() else {
+            self.skip_trivia(true);
+            if self.peek().is_none() {
                 break;
-            };
-            let start = self.pos;
-            if c.is_ascii_alphabetic() || c == '_' {
-                self.lex_ident();
-                continue;
             }
-            if c.is_ascii_digit() {
-                self.lex_number();
-                continue;
-            }
-            if c == '"' {
-                self.lex_string();
-                continue;
-            }
-            let next = self.peek_at(1);
-            let two = match (c, next) {
-                ('-', Some('>')) => Some(TokenKind::Arrow),
-                ('=', Some('>')) => Some(TokenKind::FatArrow),
-                (':', Some(':')) => Some(TokenKind::ColonColon),
-                ('=', Some('=')) => Some(TokenKind::EqEq),
-                ('!', Some('=')) => Some(TokenKind::NotEq),
-                ('<', Some('=')) => Some(TokenKind::Le),
-                ('>', Some('=')) => Some(TokenKind::Ge),
-                ('&', Some('&')) => Some(TokenKind::AndAnd),
-                ('|', Some('|')) => Some(TokenKind::OrOr),
-                _ => None,
-            };
-            if let Some(kind) = two {
-                self.bump();
-                self.bump();
-                self.push(kind, start);
-                continue;
-            }
-            let single = match c {
-                '(' => Some(TokenKind::LParen),
-                ')' => Some(TokenKind::RParen),
-                '{' => Some(TokenKind::LBrace),
-                '}' => Some(TokenKind::RBrace),
-                ',' => Some(TokenKind::Comma),
-                ':' => Some(TokenKind::Colon),
-                ';' => Some(TokenKind::Semicolon),
-                '.' => Some(TokenKind::Dot),
-                '@' => Some(TokenKind::At),
-                '+' => Some(TokenKind::Plus),
-                '-' => Some(TokenKind::Minus),
-                '*' => Some(TokenKind::Star),
-                '/' => Some(TokenKind::Slash),
-                '%' => Some(TokenKind::Percent),
-                '=' => Some(TokenKind::Assign),
-                '<' => Some(TokenKind::Lt),
-                '>' => Some(TokenKind::Gt),
-                '!' => Some(TokenKind::Bang),
-                _ => None,
-            };
-            if let Some(kind) = single {
-                self.bump_byte();
-                self.push(kind, start);
-                continue;
-            }
-            // Report and consume the full character so we always make progress.
-            self.bump();
-            let hint = match c {
-                '&' => " (did you mean `&&`?)",
-                '|' => " (did you mean `||`?)",
-                _ => "",
-            };
-            self.error(
-                format!("unexpected character `{}`{hint}", c.escape_default()),
-                start,
-                self.pos,
-            );
+            self.lex_single_token();
         }
         self.tokens.push(Token {
             kind: TokenKind::Eof,
@@ -614,17 +748,24 @@ mod tests {
     }
 
     #[test]
-    fn lexes_group_access_at_symbol() {
-        let ks = kinds("@siswa::berat");
-        assert_eq!(
-            ks[..4],
-            [
-                TokenKind::At,
-                TokenKind::Ident("siswa".to_string()),
-                TokenKind::ColonColon,
-                TokenKind::Ident("berat".to_string()),
-            ]
-        );
+    fn lexes_dot_access_and_range_tokens() {
+        let ks = kinds("siswa.berat .. ..=");
+        assert_eq!(ks[..5], [
+            TokenKind::Ident("siswa".to_string()),
+            TokenKind::Dot,
+            TokenKind::Ident("berat".to_string()),
+            TokenKind::DotDot,
+            TokenKind::DotDotEq,
+        ]);
+    }
+
+    #[test]
+    fn lexes_interpolated_string_parts() {
+        let ks = kinds(r#""hi {x} and {{ok}}""#);
+        assert_eq!(ks[0], TokenKind::InterpStart("hi ".to_string()));
+        assert_eq!(ks[1], TokenKind::Ident("x".to_string()));
+        assert_eq!(ks[2], TokenKind::RBrace);
+        assert_eq!(ks[3], TokenKind::InterpEnd(" and {ok}".to_string()));
     }
 
     #[test]

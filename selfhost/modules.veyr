@@ -126,11 +126,11 @@ fun collect_imports(tokens: List<Token>) -> List<String> {
 fun import_chain(target: String) -> String {
     var chain = "";
     var i = 0;
-    while i < len(@modstate::stack) {
+    while i < len(modstate.stack) {
         if i > 0 {
             chain = chain + " -> ";
         }
-        chain = chain + list_get(@modstate::stack, i);
+        chain = chain + list_get(modstate.stack, i);
         i = i + 1;
     }
     chain + " -> " + target
@@ -138,19 +138,19 @@ fun import_chain(target: String) -> String {
 
 fun load_module(raw: String) {
     let path = normalize_path(raw);
-    if contains_text(@modstate::loaded, path) {
+    if contains_text(modstate.loaded, path) {
         return;
     }
-    if contains_text(@modstate::stack, path) {
-        push(@modstate::errors, "import cycle: " + import_chain(path));
+    if contains_text(modstate.stack, path) {
+        push(modstate.errors, "import cycle: " + import_chain(path));
         return;
     }
-    push(@modstate::stack, path);
+    push(modstate.stack, path);
     let source = read_file(path);
     let lexed = lex(source);
     var e = 0;
     while e < len(lexed.errors) {
-        push(@modstate::errors, path + ": " + list_get(lexed.errors, e));
+        push(modstate.errors, path + ": " + list_get(lexed.errors, e));
         e = e + 1;
     }
     let imports = collect_imports(lexed.tokens);
@@ -160,35 +160,35 @@ fun load_module(raw: String) {
         load_module(join_path(dir, list_get(imports, i)));
         i = i + 1;
     }
-    let _popped = list_pop(@modstate::stack);
-    push(@modstate::sources, source);
-    push(@modstate::paths, path);
-    push(@modstate::loaded, path);
+    let _popped = list_pop(modstate.stack);
+    push(modstate.sources, source);
+    push(modstate.paths, path);
+    push(modstate.loaded, path);
 }
 
 fun resolve_modules(entry: String) -> ModuleSet {
-    @modstate::loaded = list();
-    @modstate::stack = list();
-    @modstate::sources = list();
-    @modstate::paths = list();
-    @modstate::errors = list();
+    modstate.loaded = list();
+    modstate.stack = list();
+    modstate.sources = list();
+    modstate.paths = list();
+    modstate.errors = list();
     load_module(entry);
     let combined: List<String> = list();
     let bases: List<Int> = list();
     var offset = 0;
     var i = 0;
-    while i < len(@modstate::sources) {
-        push(combined, list_get(@modstate::sources, i));
+    while i < len(modstate.sources) {
+        push(combined, list_get(modstate.sources, i));
         push(combined, "\n");
         push(bases, offset);
-        offset = offset + len(list_get(@modstate::sources, i)) + 1;
+        offset = offset + len(list_get(modstate.sources, i)) + 1;
         i = i + 1;
     }
     ModuleSet {
         source: join(combined),
-        paths: @modstate::paths,
-        sources: @modstate::sources,
+        paths: modstate.paths,
+        sources: modstate.sources,
         bases: bases,
-        errors: @modstate::errors,
+        errors: modstate.errors,
     }
 }

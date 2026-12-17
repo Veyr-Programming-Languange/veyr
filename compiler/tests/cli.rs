@@ -123,9 +123,9 @@ enum Shape { Circle(Int), Rect(Int, Int), Empty }
 
 fun area(s: Shape) -> Int {
     match s {
-        Shape::Circle(r) => 3 * r * r,
-        Shape::Rect(w, h) => w * h,
-        Shape::Empty => 0,
+        Shape.Circle(r) => 3 * r * r,
+        Shape.Rect(w, h) => w * h,
+        Shape.Empty => 0,
     }
 }
 
@@ -147,9 +147,9 @@ fun classify(n: Int) -> String {
 }
 
 fun main() {
-    println(area(Shape::Rect(4, 5)));
-    println(area(Shape::Circle(2)));
-    println(area(Shape::Empty));
+    println(area(Shape.Rect(4, 5)));
+    println(area(Shape.Circle(2)));
+    println(area(Shape.Empty));
     println(origin(Point { x: 0, y: 0 }));
     println(origin(Point { x: 1, y: 0 }));
     println(classify(0));
@@ -176,13 +176,13 @@ enum Nat { Succ(Nat), Zero }
 
 fun to_int(n: Nat) -> Int {
     match n {
-        Nat::Succ(inner) => 1 + to_int(inner),
-        Nat::Zero => 0,
+        Nat.Succ(inner) => 1 + to_int(inner),
+        Nat.Zero => 0,
     }
 }
 
 fun main() {
-    let three = Nat::Succ(Nat::Succ(Nat::Succ(Nat::Zero)));
+    let three = Nat.Succ(Nat.Succ(Nat.Succ(Nat.Zero)));
     println(to_int(three));
 }
 "#;
@@ -344,13 +344,13 @@ fn diagnostics_report_missing_variant_and_exit_code() {
     let dir = TempDir::new("exhaustive");
     let src = dir.write(
         "main.veyr",
-        "enum Color { Red, Green, Blue }\n\nfun main() {\n    let c = Color::Red;\n    let n = match c {\n        Color::Red => 1,\n        Color::Green => 2,\n    };\n    println(n);\n}\n",
+        "enum Color { Red, Green, Blue }\n\nfun main() {\n    let c = Color.Red;\n    let n = match c {\n        Color.Red => 1,\n        Color.Green => 2,\n    };\n    println(n);\n}\n",
     );
     let out = veyrc().arg("check").arg(&src).output().unwrap();
     assert!(!out.status.success());
     let err = stderr_of(&out);
     assert!(err.contains("non-exhaustive pattern match"), "{err}");
-    assert!(err.contains("Color::Blue"), "{err}");
+    assert!(err.contains("Color.Blue"), "{err}");
     assert!(err.contains("main.veyr:5:"), "{err}");
 }
 
@@ -465,7 +465,7 @@ fun main() {
 }
 
 #[test]
-fn let_mut_and_missing_semicolon_have_friendly_hints() {
+fn let_mut_has_friendly_hint_and_newlines_end_statements() {
     let dir = TempDir::new("hints");
     let let_mut = dir.write(
         "let_mut.veyr",
@@ -476,11 +476,9 @@ fn let_mut_and_missing_semicolon_have_friendly_hints() {
     let err = stderr_of(&out);
     assert!(err.contains("`var`"), "{err}");
 
-    let semi = dir.write("semi.veyr", "fun main() {\n    let x = 1\n    println(x);\n}\n");
+    let semi = dir.write("semi.veyr", "fun main() {\n    let x = 1\n    println(x)\n}\n");
     let out = veyrc().arg("check").arg(&semi).output().unwrap();
-    assert!(!out.status.success());
-    let err = stderr_of(&out);
-    assert!(err.contains("statements end with `;`"), "{err}");
+    assert!(out.status.success(), "{:?}", stderr_of(&out));
 }
 
 #[test]
@@ -495,56 +493,56 @@ group base {
 
 group game {
     let title = "demo";
-    var score = 10 + @base::step;
+    var score = 10 + base.step;
     var active = true;
     var ratio = 1.5;
     var origin = Point { x: 3, y: 4 };
-    var difficulty = Difficulty::Easy;
+    var difficulty = Difficulty.Easy;
 }
 
 fun bump(n: Int) {
-    @game::score = @game::score + n;
+    game.score = game.score + n;
 }
 
 fun main() {
-    println(@game::title);
-    println(@game::score);
+    println(game.title);
+    println(game.score);
     bump(5);
-    println(@game::score);
-    @game::active = false;
-    @game::ratio = @game::ratio * 2.0;
-    @game::difficulty = Difficulty::Hard;
-    println(@game::active);
-    println(@game::ratio);
-    println(@game::origin.x + @game::origin.y);
-    @game::origin = Point { x: 10, y: 20 };
-    println(@game::origin.x + @game::origin.y);
-    println(match @game::difficulty {
-        Difficulty::Easy => "easy",
-        Difficulty::Hard => "hard",
+    println(game.score);
+    game.active = false;
+    game.ratio = game.ratio * 2.0;
+    game.difficulty = Difficulty.Hard;
+    println(game.active);
+    println(game.ratio);
+    println(game.origin.x + game.origin.y);
+    game.origin = Point { x: 10, y: 20 };
+    println(game.origin.x + game.origin.y);
+    println(match game.difficulty {
+        Difficulty.Easy => "easy",
+        Difficulty.Hard => "hard",
     });
 
     let bonus = 3;
     group local_run {
-        var total = @game::score + bonus;
+        var total = game.score + bonus;
         let label = "run";
     }
-    println(@local_run::total);
-    @local_run::total = @local_run::total + 1;
-    println(@local_run::total);
-    println(@local_run::label);
+    println(local_run.total);
+    local_run.total = local_run.total + 1;
+    println(local_run.total);
+    println(local_run.label);
 
     var i = 0;
     while i < 2 {
         group loop_group { var n = i + 10; }
         i = i + 1;
-        println(@loop_group::n);
+        println(loop_group.n);
     }
     {
         group local_run { var total = 99; }
-        println(@local_run::total);
+        println(local_run.total);
     }
-    println(@local_run::total);
+    println(local_run.total);
 }
 "#;
     let output = compile_and_run(source);
@@ -566,21 +564,21 @@ group config {
     var count = 0;
 }
 fun main() {
-    @config::limit = 2;
+    config.limit = 2;
     group local { let value = (); }
-    println(@local::value);
+    println(local.value);
 }
 fun helper() {
-    println(@local::value);
+    println(local.value);
 }
 "#,
     );
     let out = veyrc().arg("check").arg(&src).output().unwrap();
     assert!(!out.status.success());
     let err = stderr_of(&out);
-    assert!(err.contains("immutable group member `@config::limit`"), "{err}");
+    assert!(err.contains("immutable group member `config.limit`"), "{err}");
     assert!(err.contains("cannot have type `Unit`"), "{err}");
-    assert!(err.contains("undefined group `local`"), "{err}");
+    assert!(err.contains("undefined variable `local`"), "{err}");
 }
 
 #[test]
@@ -782,8 +780,8 @@ fun main() {
         churn();
         round = round + 1;
     }
-    println(@keep::text);
-    println(@keep::point.x + @keep::point.y);
+    println(keep.text);
+    println(keep.point.x + keep.point.y);
     println(len(kept));
     println(byte_at(kept, 49));
 }
@@ -981,6 +979,7 @@ fn veyr_written_lexer_tokenizes_source() {
          8..9 punct (\n\
          9..10 punct )\n\
          11..12 punct {\n\
+         12..13 newline\n\
          17..20 kw let\n\
          21..22 ident x\n\
          23..24 punct =\n\
@@ -988,7 +987,9 @@ fn veyr_written_lexer_tokenizes_source() {
          30..31 punct +\n\
          32..37 int 1000\n\
          37..38 punct ;\n\
+         38..39 newline\n\
          39..40 punct }\n\
+         40..41 newline\n\
          41..41 eof\n"
     );
 
@@ -1031,8 +1032,8 @@ group g { var count = 0; let label = "x"; }
 
 fun area(s: Shape) -> Float {
     match s {
-        Shape::Circle(_, r) => 3.14 * r * r,
-        Shape::Empty => 0.0,
+        Shape.Circle(_, r) => 3.14 * r * r,
+        Shape.Empty => 0.0,
     }
 }
 
@@ -1196,10 +1197,10 @@ fun main() {
     println(p.x);
     println(b.p.x + b.p.y);
     println(b.label);
-    @data::b.p.x = 7;
-    @data::b.label = "group";
-    println(@data::b.p.x + @data::b.p.y);
-    println(@data::b.label);
+    data.b.p.x = 7;
+    data.b.label = "group";
+    println(data.b.p.x + data.b.p.y);
+    println(data.b.label);
 }
 "#;
     let output = compile_and_run(source);
@@ -1249,11 +1250,13 @@ fn rust_token_line(token: &veyrc::lexer::Token) -> String {
         K::If => "kw if".to_string(),
         K::Else => "kw else".to_string(),
         K::While => "kw while".to_string(),
+        K::For => "kw for".to_string(),
         K::Match => "kw match".to_string(),
         K::Struct => "kw struct".to_string(),
         K::Enum => "kw enum".to_string(),
         K::Group => "kw group".to_string(),
         K::Import => "kw import".to_string(),
+        K::In => "kw in".to_string(),
         K::Return => "kw return".to_string(),
         K::Break => "kw break".to_string(),
         K::Continue => "kw continue".to_string(),
@@ -1267,8 +1270,14 @@ fn rust_token_line(token: &veyrc::lexer::Token) -> String {
         K::Colon => "punct :".to_string(),
         K::ColonColon => "punct ::".to_string(),
         K::Semicolon => "punct ;".to_string(),
+        K::Newline => "newline".to_string(),
         K::Dot => "punct .".to_string(),
+        K::DotDot => "punct ..".to_string(),
+        K::DotDotEq => "punct ..=".to_string(),
         K::At => "punct @".to_string(),
+        K::InterpStart(s) => format!("interp-start \"{}\"", escape_token_text(s)),
+        K::InterpMid(s) => format!("interp-mid \"{}\"", escape_token_text(s)),
+        K::InterpEnd(s) => format!("interp-end \"{}\"", escape_token_text(s)),
         K::Arrow => "punct ->".to_string(),
         K::FatArrow => "punct =>".to_string(),
         K::Plus => "punct +".to_string(),
@@ -1532,12 +1541,12 @@ fn veyr_written_sema_checks_exhaustiveness_and_imports() {
     let cases: &[(&str, &str, bool)] = &[
         (
             "ok_enum.veyr",
-            "enum Color { Red, Green, Blue }\nfun name(c: Color) -> String {\n    match c {\n        Color::Red => \"r\",\n        Color::Green => \"g\",\n        Color::Blue => \"b\",\n    }\n}\nfun main() { println(name(Color::Red)); }\n",
+            "enum Color { Red, Green, Blue }\nfun name(c: Color) -> String {\n    match c {\n        Color.Red => \"r\",\n        Color.Green => \"g\",\n        Color.Blue => \"b\",\n    }\n}\nfun main() { println(name(Color.Red)); }\n",
             true,
         ),
         (
             "bad_enum.veyr",
-            "enum Color { Red, Green, Blue }\nfun name(c: Color) -> String {\n    match c {\n        Color::Red => \"r\",\n        Color::Green => \"g\",\n    }\n}\nfun main() { println(name(Color::Red)); }\n",
+            "enum Color { Red, Green, Blue }\nfun name(c: Color) -> String {\n    match c {\n        Color.Red => \"r\",\n        Color.Green => \"g\",\n    }\n}\nfun main() { println(name(Color.Red)); }\n",
             false,
         ),
         (
@@ -1562,7 +1571,7 @@ fn veyr_written_sema_checks_exhaustiveness_and_imports() {
         ),
         (
             "recursive.veyr",
-            "enum Nat { Zero, Succ(Nat) }\nfun f(n: Nat) -> Int {\n    match n {\n        Nat::Zero => 0,\n        Nat::Succ(inner) => 1,\n    }\n}\nfun main() { println(f(Nat::Zero)); }\n",
+            "enum Nat { Zero, Succ(Nat) }\nfun f(n: Nat) -> Int {\n    match n {\n        Nat.Zero => 0,\n        Nat.Succ(inner) => 1,\n    }\n}\nfun main() { println(f(Nat.Zero)); }\n",
             true,
         ),
         (
@@ -1672,20 +1681,20 @@ fun main() {\n\
     let q = Point { y: 4, x: 3 };\n\
     let xs: List<Int> = list();\n\
     push(xs, dist2(p, q));\n\
-    let shape = Shape::Line(p, q);\n\
+    let shape = Shape.Line(p, q);\n\
     var sum = match shape {\n\
-        Shape::Dot => 0,\n\
-        Shape::Line(a, b) => dist2(a, b),\n\
+        Shape.Dot => 0,\n\
+        Shape.Line(a, b) => dist2(a, b),\n\
     };\n\
     group local { var bump = 1; }\n\
-    @local::bump = @local::bump + @counters::total;\n\
-    @counters::total = sum + len(xs);\n\
+    local.bump = local.bump + counters.total;\n\
+    counters.total = sum + len(xs);\n\
     while sum > 0 {\n\
         sum = sum - 1;\n\
         if sum == 1 { continue; }\n\
         if sum == 0 { break; }\n\
     }\n\
-    println(fb(sum) + to_string(@counters::total));\n\
+    println(fb(sum) + to_string(counters.total));\n\
 }\n",
     );
     let run = Command::new(&exe).arg(&good).output().unwrap();
@@ -1702,7 +1711,7 @@ fun main() {\n\
             "operator `+` cannot be applied to `Int` and `String`",
         ),
         (
-            "enum Color { Red, Green }\nfun main() {\n    let c = Color::Red;\n    match c { Color::Red => println(\"r\") }\n}\n",
+            "enum Color { Red, Green }\nfun main() {\n    let c = Color.Red;\n    match c { Color.Red => println(\"r\") }\n}\n",
             "non-exhaustive pattern match",
         ),
         (
@@ -1983,9 +1992,9 @@ group state {
 
 fun area(s: Shape) -> Int {
     match s {
-        Shape::Dot => 0,
-        Shape::Line(a, b) => b.x - a.x + b.y - a.y,
-        Shape::Rect(w, h) => w * h,
+        Shape.Dot => 0,
+        Shape.Line(a, b) => b.x - a.x + b.y - a.y,
+        Shape.Rect(w, h) => w * h,
     }
 }
 
@@ -2044,9 +2053,9 @@ fun main() {
     push(nested, xs);
     println(list_get(list_get(nested, 0), 0));
 
-    println(area(Shape::Dot));
-    println(area(Shape::Line(Point { x: 1, y: 2 }, Point { x: 4, y: 6 })));
-    println(area(Shape::Rect(4, 5)));
+    println(area(Shape.Dot));
+    println(area(Shape.Line(Point { x: 1, y: 2 }, Point { x: 4, y: 6 })));
+    println(area(Shape.Rect(4, 5)));
     println(classify(0));
     println(classify(-3));
     println(classify(42));
@@ -2054,13 +2063,13 @@ fun main() {
     var p = Point { x: 1, y: 2 };
     p.x = p.x + 4;
     println(p.x);
-    @state::origin.y = 9;
-    @state::total = p.x + @state::origin.y;
-    println(@state::label + "=" + to_string(@state::total));
+    state.origin.y = 9;
+    state.total = p.x + state.origin.y;
+    println(state.label + "=" + to_string(state.total));
 
     group local { var bump = 3; }
-    @local::bump = @local::bump + 2;
-    println(@local::bump);
+    local.bump = local.bump + 2;
+    println(local.bump);
 
     println(not false and true or false);
     println(7 / 2);
@@ -2496,15 +2505,15 @@ fun make_cycle() {
 }
 
 fun main() {
-    push(@keep::nums, 123);
+    push(keep.nums, 123);
     let stack_live = "stack-live";
     var i = 0;
     while i < 200000 {
         make_cycle();
         i = i + 1;
     }
-    println(@keep::text);
-    println(list_get(@keep::nums, 0));
+    println(keep.text);
+    println(list_get(keep.nums, 0));
     println(stack_live);
     println("cycles-done");
 }

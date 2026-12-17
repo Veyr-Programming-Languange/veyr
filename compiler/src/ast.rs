@@ -192,18 +192,10 @@ pub enum ExprKind {
     Float(f64),
     Bool(bool),
     String(String),
+    /// `"hello {name}"` — lowered to string concatenation and `to_string`.
+    Interp(Vec<InterpPart>),
     Unit,
     Ident(String),
-    /// `EnumName::VariantName`, resolved during type checking.
-    Path {
-        enum_name: String,
-        variant: String,
-    },
-    /// `@group::member` — access a member of a named group.
-    GroupAccess {
-        group: Ident,
-        member: Ident,
-    },
     Block(Block),
     If {
         cond: Box<Expr>,
@@ -216,6 +208,11 @@ pub enum ExprKind {
     },
     While {
         cond: Box<Expr>,
+        body: Block,
+    },
+    For {
+        var: Ident,
+        iter: ForIter,
         body: Block,
     },
     Return(Option<Box<Expr>>),
@@ -242,6 +239,24 @@ pub enum ExprKind {
         name: Ident,
         fields: Vec<FieldInit>,
     },
+}
+
+/// One piece of an interpolated string.
+#[derive(Debug, Clone)]
+pub enum InterpPart {
+    Literal(String),
+    Expr(Box<Expr>),
+}
+
+/// What a `for` loop iterates over.
+#[derive(Debug, Clone)]
+pub enum ForIter {
+    Range {
+        start: Box<Expr>,
+        end: Box<Expr>,
+        inclusive: bool,
+    },
+    List(Box<Expr>),
 }
 
 #[derive(Debug, Clone)]
