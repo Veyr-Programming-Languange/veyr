@@ -1,0 +1,145 @@
+// Source-location rendering for diagnostics, written in VEYR.
+//
+// Mirrors the Stage0 renderer: a message, a `path:line:column` header, the
+// offending source line, and a caret under the span. Columns count characters
+// (not bytes), so multi-byte UTF-8 in a line does not misplace the caret.
+
+struct LineCol {
+    line: Int,
+    col: Int,
+}
+
+struct Bounds {
+    start: Int,
+    end: Int,
+}
+
+fun repeat_text(text: String, times: Int) -> String {
+    var out = "";
+    var i = 0;
+    while i < times {
+        out = out + text;
+        i = i + 1;
+    }
+    out
+}
+
+// True when `offset` starts a UTF-8 character.
+fun is_boundary(text: String, offset: Int) -> Bool {
+    if offset <= 0 or offset >= len(text) {
+        return true;
+    }
+    let b = byte_at(text, offset);
+    not (b >= 128 and b < 192)
+}
+
+fun clamp_offset(text: String, offset: Int) -> Int {
+    var off = offset;
+    if off < 0 {
+        off = 0;
+    }
+    if off > len(text) {
+        off = len(text);
+    }
+    while off > 0 and not is_boundary(text, off) {
+        off = off - 1;
+    }
+    off
+}
+
+// Number of characters (UTF-8 code points) in `text[start..end]`.
+fun char_count(text: String, start: Int, end: Int) -> Int {
+    var count = 0;
+    var i = start;
+    while i < end {
+        let b = byte_at(text, i);
+        if not (b >= 128 and b < 192) {
+            count = count + 1;
+        }
+        i = i + 1;
+    }
+    count
+}
+
+fun line_col(text: String, offset: Int) -> LineCol {
+    let off = clamp_offset(text, offset);
+    var line = 0;
+    var i = 0;
+    while i < off {
+        if byte_at(text, i) == 10 {
+            line = line + 1;
+        }
+        i = i + 1;
+    }
+    var line_start = 0;
+    var j = off;
+    while j > 0 {
+        if byte_at(text, j - 1) == 10 {
+            line_start = j;
+            break;
+        }
+        j = j - 1;
+    }
+    LineCol { line: line, col: char_count(text, line_start, off) }
+}
+
+fun line_bounds(text: String, line: Int) -> Bounds {
+    var current = 0;
+    var start = 0;
+    var i = 0;
+    while i < len(text) {
+        if byte_at(text, i) == 10 {
+            if current == line {
+                return Bounds { start: start, end: i };
+            }
+            current = current + 1;
+            start = i + 1;
+        }
+        i = i + 1;
+    }
+    Bounds { start: start, end: len(text) }
+}
+
+fun render_diagnostic(
+    path: String,
+    source: String,
+    message: String,
+    start: Int,
+    end: Int,
+) -> String {
+    let lc = line_col(source, start);
+    let line_no = lc.line + 1;
+    let number = to_string(line_no);
+    let gutter = repeat_text(" ", len(number));
+    let bounds = line_bounds(source, lc.line);
+    var text = slice(source, bounds.start, bounds.end);
+    if len(text) > 0 and byte_at(text, len(text) - 1) == 13 {
+        text = slice(text, 0, len(text) - 1);
+    }
+
+    let span_start = clamp_offset(source, start);
+    var span_end = end;
+    if span_end < span_start {
+        span_end = span_start;
+    }
+    span_end = clamp_offset(source, span_end);
+    var caret_width = char_count(source, span_start, span_end);
+    if caret_width < 1 {
+        caret_width = 1;
+    }
+    let line_chars = char_count(text, 0, len(text));
+    var available = line_chars - lc.col;
+    if available < 1 {
+        available = 1;
+    }
+    if caret_width > available {
+        caret_width = available;
+    }
+
+    var out = "error: " + message + "\n";
+    out = out + "  --> " + path + ":" + number + ":" + to_string(lc.col + 1) + "\n";
+    out = out + gutter + " |\n";
+    out = out + number + " | " + text + "\n";
+    out = out + gutter + " | " + repeat_text(" ", lc.col) + repeat_text("^", caret_width) + "\n";
+    out
+}
