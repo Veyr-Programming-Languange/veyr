@@ -1,0 +1,1750 @@
+// Native x86_64 assembly backend for the VEYR-written compiler.
+//
+// Consumes the typed HIR from `hir.veyr` and emits GNU assembler text in
+// Intel syntax for Linux x86_64 (System V ABI), linked with the Stage0
+// runtime (`compiler/src/runtime.c`). All values live in 8-byte stack slots;
+// Float bits are stored in those slots and passed/returned in xmm registers.
+
+import "./hir.veyr";
+
+group asmst {
+    var out_lines: List<String> = list();
+    var body: List<String> = list();
+    var strings: List<String> = list();
+    var floats: List<String> = list();
+    var label_next: Int = 0;
+    var temp_next: Int = 0;
+    var cur_locals: List<HirLocalInfo> = list();
+    var cur_local_groups: List<HirGroupInfo> = list();
+    var cur_group_bases: List<Int> = list();
+    var cur_ret: Type = Type::UnitType;
+    var cur_end: String = "";
+    var loop_breaks: List<String> = list();
+    var loop_continues: List<String> = list();
+    var structs: List<HirStructInfo> = list();
+    var enums: List<HirEnumInfo> = list();
+    var global_groups: List<HirGroupInfo> = list();
+    var func_symbols: List<String> = list();
+}
+
+// --- Type helpers ----------------------------------------------------------
+
+fun ty_is_float(ty: Type) -> Bool {
+    match ty {
+        Type::FloatType => true,
+        _ => false,
+    }
+}
+
+fun ty_has_value(ty: Type) -> Bool {
+    match ty {
+        Type::UnitType => false,
+        Type::NeverType => false,
+        Type::ErrorType => false,
+        _ => true,
+    }
+}
+
+fun ty_is_list(ty: Type) -> Bool {
+    match ty {
+        Type::ListType(_) => true,
+        _ => false,
+    }
+}
+
+fun ty_is_string(ty: Type) -> Bool {
+    match ty {
+        Type::StringType => true,
+        _ => false,
+    }
+}
+
+fun list_elem_ty(ty: Type) -> Type {
+    match ty {
+        Type::ListType(inner) => inner,
+        _ => Type::UnitType,
+    }
+}
+
+// --- Low-level emission helpers -------------------------------------------
+
+fun label_new(prefix: String) -> String {
+    let n = @asmst::label_next;
+    @asmst::label_next = n + 1;
+    prefix + to_string(n)
+}
+
+fun slot_mem(slot: Int) -> String {
+    "[rbp - " + to_string(8 * (slot + 1)) + "]"
+}
+
+fun emit(line: String) {
+    push(@asmst::body, line + "\n");
+}
+
+fun push_out(line: String) {
+    push(@asmst::out_lines, line + "\n");
+}
+
+fun alloc_temp() -> Int {
+    let slot = @asmst::temp_next;
+    @asmst::temp_next = slot + 1;
+    slot
+}
+
+fun intern_string(text: String) -> Int {
+    var i = 0;
+    while i < len(@asmst::strings) {
+        if list_get(@asmst::strings, i) == text {
+            return i;
+        }
+        i = i + 1;
+    }
+    push(@asmst::strings, text);
+    len(@asmst::strings) - 1
+}
+
+fun add_float(value: Float) -> Int {
+    push(@asmst::floats, to_string(__veyr_f64_bits(value)));
+    len(@asmst::floats) - 1
+}
+
+fun int_arg_reg(i: Int) -> String {
+    if i == 0 {
+        return "rdi";
+    }
+    if i == 1 {
+        return "rsi";
+    }
+    if i == 2 {
+        return "rdx";
+    }
+    if i == 3 {
+        return "rcx";
+    }
+    if i == 4 {
+        return "r8";
+    }
+    if i == 5 {
+        return "r9";
+    }
+    "rdi"
+}
+
+fun float_arg_reg(i: Int) -> String {
+    "xmm" + to_string(i)
+}
+
+// --- Local and group helpers ---------------------------------------------
+
+fun local_ty(id: Int) -> Type {
+    if id >= 0 and id < len(@asmst::cur_locals) {
+        return list_get(@asmst::cur_locals, id).ty;
+    }
+    Type::ErrorType
+}
+
+fun load_slot_ty(slot: Int, ty: Type) {
+    let mem = slot_mem(slot);
+    if ty_is_float(ty) {
+        emit("  movsd xmm0, qword ptr " + mem);
+    } else if ty_has_value(ty) {
+        emit("  mov rax, qword ptr " + mem);
+    } else {
+        emit("  xor eax, eax");
+    }
+}
+
+fun save_result_to_slot(slot: Int, ty: Type) {
+    let mem = slot_mem(slot);
+    if ty_is_float(ty) {
+        emit("  movsd qword ptr " + mem + ", xmm0");
+    } else {
+        emit("  mov qword ptr " + mem + ", rax");
+    }
+}
+
+fun save_temp(ty: Type) -> Int {
+    let slot = alloc_temp();
+    save_result_to_slot(slot, ty);
+    slot
+}
+
+fun emit_load_local(id: Int) {
+    let ty = local_ty(id);
+    let mem = slot_mem(id);
+    if ty_is_float(ty) {
+        emit("  movsd xmm0, qword ptr " + mem);
+    } else if ty_has_value(ty) {
+        emit("  mov rax, qword ptr " + mem);
+    } else {
+        emit("  xor eax, eax");
+    }
+}
+
+fun emit_store_local(id: Int) {
+    let ty = local_ty(id);
+    if ty_is_float(ty) {
+        emit("  movsd qword ptr " + slot_mem(id) + ", xmm0");
+    } else if ty_has_value(ty) {
+        emit("  mov qword ptr " + slot_mem(id) + ", rax");
+    }
+}
+
+fun local_group_words(lid: Int) -> Int {
+    if lid < 0 or lid >= len(@asmst::cur_local_groups) {
+        return 1;
+    }
+    let count = len(list_get(@asmst::cur_local_groups, lid).fields);
+    if count < 1 {
+        return 1;
+    }
+    count
+}
+
+fun global_group_words(gid: Int) -> Int {
+    if gid < 0 or gid >= len(@asmst::global_groups) {
+        return 1;
+    }
+    let count = len(list_get(@asmst::global_groups, gid).fields);
+    if count < 1 {
+        return 1;
+    }
+    count
+}
+
+fun emit_group_base(kind: GroupAccessKind, reg: String) {
+    match kind {
+        GroupAccessKind::GlobalGroup(gid) => {
+            emit("  lea " + reg + ", [rip + veyr_group_" + to_string(gid) + "]");
+        }
+        GroupAccessKind::LocalGroup(lid) => {
+            var base = 0;
+            if lid >= 0 and lid < len(@asmst::cur_group_bases) {
+                base = list_get(@asmst::cur_group_bases, lid);
+            }
+            let words = local_group_words(lid);
+            emit("  lea " + reg + ", [rbp - " + to_string((base + words) * 8) + "]");
+        }
+    }
+}
+
+fun group_field_ty(kind: GroupAccessKind, field: Int) -> Type {
+    var ty = Type::ErrorType;
+    match kind {
+        GroupAccessKind::GlobalGroup(gid) => {
+            if gid >= 0 and gid < len(@asmst::global_groups) {
+                let fields = list_get(@asmst::global_groups, gid).fields;
+                if field >= 0 and field < len(fields) {
+                    ty = list_get(fields, field).ty;
+                }
+            }
+        }
+        GroupAccessKind::LocalGroup(lid) => {
+            if lid >= 0 and lid < len(@asmst::cur_local_groups) {
+                let fields = list_get(@asmst::cur_local_groups, lid).fields;
+                if field >= 0 and field < len(fields) {
+                    ty = list_get(fields, field).ty;
+                }
+            }
+        }
+    }
+    ty
+}
+
+fun emit_store_group(kind: GroupAccessKind, field: Int, field_ty: Type) {
+    emit_group_base(kind, "rcx");
+    let off = to_string(field * 8);
+    if ty_is_float(field_ty) {
+        emit("  movsd qword ptr [rcx + " + off + "], xmm0");
+    } else {
+        emit("  mov qword ptr [rcx + " + off + "], rax");
+    }
+}
+
+fun emit_load_group(kind: GroupAccessKind, field: Int, field_ty: Type) {
+    emit_group_base(kind, "rcx");
+    let off = to_string(field * 8);
+    if ty_is_float(field_ty) {
+        emit("  movsd xmm0, qword ptr [rcx + " + off + "]");
+    } else if ty_has_value(field_ty) {
+        emit("  mov rax, qword ptr [rcx + " + off + "]");
+    } else {
+        emit("  xor eax, eax");
+    }
+}
+
+fun find_struct_by_name(name: String) -> Int {
+    var i = 0;
+    while i < len(@asmst::structs) {
+        if list_get(@asmst::structs, i).name == name {
+            return i;
+        }
+        i = i + 1;
+    }
+    return -1;
+}
+
+fun struct_field_ty_by_name(name: String, field: Int) -> Type {
+    let idx = find_struct_by_name(name);
+    if idx < 0 {
+        return Type::ErrorType;
+    }
+    let fields = list_get(@asmst::structs, idx).fields;
+    if field < 0 or field >= len(fields) {
+        return Type::ErrorType;
+    }
+    list_get(fields, field).ty
+}
+
+fun field_ty_of_base(base_ty: Type, field: Int) -> Type {
+    match base_ty {
+        Type::StructType(name) => struct_field_ty_by_name(name, field),
+        _ => Type::ErrorType,
+    }
+}
+
+// --- Pattern matching ------------------------------------------------------
+
+fun emit_pat_test(pat: HirPat, val_slot: Int, success: String, fail: String) {
+    let mem = slot_mem(val_slot);
+    match pat.kind {
+        HirPatKind::HWildPat => {
+            emit("  jmp " + success);
+        }
+        HirPatKind::HBindingPat(_) => {
+            emit("  jmp " + success);
+        }
+        HirPatKind::HErrorPat => {
+            emit("  jmp " + success);
+        }
+        HirPatKind::HUnitPat => {
+            emit("  jmp " + success);
+        }
+        HirPatKind::HIntPat(n) => {
+            emit("  mov rax, qword ptr " + mem);
+            emit("  movabs rcx, " + to_string(n));
+            emit("  cmp rax, rcx");
+            emit("  je " + success);
+            emit("  jmp " + fail);
+        }
+        HirPatKind::HBoolPat(b) => {
+            emit("  mov rax, qword ptr " + mem);
+            if b {
+                emit("  cmp rax, 1");
+            } else {
+                emit("  cmp rax, 0");
+            }
+            emit("  je " + success);
+            emit("  jmp " + fail);
+        }
+        HirPatKind::HFloatPat(f) => {
+            let fidx = add_float(f);
+            emit("  movsd xmm0, qword ptr " + mem);
+            emit("  movsd xmm1, qword ptr [rip + .LCf" + to_string(fidx) + "]");
+            emit("  ucomisd xmm0, xmm1");
+            emit("  sete al");
+            emit("  setnp dl");
+            emit("  and al, dl");
+            emit("  movzx eax, al");
+            emit("  test eax, eax");
+            emit("  jne " + success);
+            emit("  jmp " + fail);
+        }
+        HirPatKind::HStringPat(s) => {
+            let sidx = intern_string(s);
+            emit("  mov rdi, qword ptr " + mem);
+            emit("  lea rsi, [rip + .Lstr" + to_string(sidx) + "]");
+            emit("  call veyr_fn___veyr_rt_streq");
+            emit("  movzx eax, al");
+            emit("  test eax, eax");
+            emit("  jne " + success);
+            emit("  jmp " + fail);
+        }
+        HirPatKind::HEnumPat(_eid, variant, fields) => {
+            let tag_ok = label_new(".Lpat_tag_");
+            emit("  mov rax, qword ptr " + mem);
+            emit("  mov rax, qword ptr [rax]");
+            emit("  movabs rcx, " + to_string(variant));
+            emit("  cmp rax, rcx");
+            emit("  je " + tag_ok);
+            emit("  jmp " + fail);
+            emit(tag_ok + ":");
+            if len(fields) == 0 {
+                emit("  jmp " + success);
+            } else {
+                emit_pat_fields(fields, val_slot, 8, success, fail);
+            }
+        }
+        HirPatKind::HStructPat(_sid, fields) => {
+            if len(fields) == 0 {
+                emit("  jmp " + success);
+            } else {
+                emit_pat_fields(fields, val_slot, 0, success, fail);
+            }
+        }
+    }
+}
+
+fun emit_pat_fields(fields: List<HirPat>, val_slot: Int, base_offset: Int, success: String, fail: String) {
+    var i = 0;
+    while i < len(fields) {
+        let child = list_get(fields, i);
+        let child_slot = alloc_temp();
+        emit("  mov rax, qword ptr " + slot_mem(val_slot));
+        emit("  mov rax, qword ptr [rax + " + to_string(base_offset + i * 8) + "]");
+        emit("  mov qword ptr " + slot_mem(child_slot) + ", rax");
+        var next_lab = success;
+        if i + 1 < len(fields) {
+            next_lab = label_new(".Lpat_next_");
+        }
+        emit_pat_test(child, child_slot, next_lab, fail);
+        if i + 1 < len(fields) {
+            emit(next_lab + ":");
+        }
+        i = i + 1;
+    }
+}
+
+fun emit_pat_bind(pat: HirPat, val_slot: Int) {
+    match pat.kind {
+        HirPatKind::HBindingPat(local_id) => {
+            if ty_has_value(pat.ty) {
+                emit("  mov rax, qword ptr " + slot_mem(val_slot));
+                emit("  mov qword ptr " + slot_mem(local_id) + ", rax");
+            }
+        }
+        HirPatKind::HEnumPat(_eid, _variant, fields) => {
+            emit_pat_bind_fields(fields, val_slot, 8);
+        }
+        HirPatKind::HStructPat(_sid, fields) => {
+            emit_pat_bind_fields(fields, val_slot, 0);
+        }
+        _ => {}
+    }
+}
+
+fun emit_pat_bind_fields(fields: List<HirPat>, val_slot: Int, base_offset: Int) {
+    var i = 0;
+    while i < len(fields) {
+        let child = list_get(fields, i);
+        let child_slot = alloc_temp();
+        emit("  mov rax, qword ptr " + slot_mem(val_slot));
+        emit("  mov rax, qword ptr [rax + " + to_string(base_offset + i * 8) + "]");
+        emit("  mov qword ptr " + slot_mem(child_slot) + ", rax");
+        emit_pat_bind(child, child_slot);
+        i = i + 1;
+    }
+}
+
+// --- Expressions -----------------------------------------------------------
+
+fun emit_expr(expr: HirExpr) {
+    let ety = expr.ty;
+    match expr.kind {
+        HirExprKind::HInt(n) => {
+            emit("  movabs rax, " + to_string(n));
+        }
+        HirExprKind::HFloat(f) => {
+            let idx = add_float(f);
+            emit("  movsd xmm0, qword ptr [rip + .LCf" + to_string(idx) + "]");
+        }
+        HirExprKind::HBool(b) => {
+            if b {
+                emit("  mov eax, 1");
+            } else {
+                emit("  xor eax, eax");
+            }
+        }
+        HirExprKind::HString(s) => {
+            let idx = intern_string(s);
+            emit("  lea rax, [rip + .Lstr" + to_string(idx) + "]");
+        }
+        HirExprKind::HUnit => {
+            emit("  xor eax, eax");
+        }
+        HirExprKind::HLocal(id) => {
+            emit_load_local(id);
+        }
+        HirExprKind::HUnary(op, operand) => {
+            emit_expr(operand);
+            match op {
+                UnOp::NegOp => {
+                    if ty_is_float(operand.ty) {
+                        emit("  movq rax, xmm0");
+                        emit("  movabs rcx, 9223372036854775807");
+                        emit("  add rcx, 1");
+                        emit("  xor rax, rcx");
+                        emit("  movq xmm0, rax");
+                    } else {
+                        emit("  neg rax");
+                    }
+                }
+                UnOp::NotOp => {
+                    emit("  cmp rax, 0");
+                    emit("  sete al");
+                    emit("  movzx eax, al");
+                }
+            }
+        }
+        HirExprKind::HBinary(op, lhs, rhs) => {
+            emit_binary(op, lhs, rhs);
+        }
+        HirExprKind::HCall(target, args) => {
+            match target {
+                CallTarget::FunctionTarget(fid) => {
+                    emit_function_call(fid, args);
+                }
+                CallTarget::BuiltinTarget(name) => {
+                    emit_builtin(name, args);
+                }
+            }
+        }
+        HirExprKind::HIf(cond, then_e, else_opt) => {
+            emit_if(cond, then_e, else_opt, ety);
+        }
+        HirExprKind::HWhile(cond, body) => {
+            emit_while(cond, body);
+        }
+        HirExprKind::HReturn(opt) => {
+            emit_return(opt);
+        }
+        HirExprKind::HBreak => {
+            let n = len(@asmst::loop_breaks);
+            if n > 0 {
+                emit("  jmp " + list_get(@asmst::loop_breaks, n - 1));
+            } else {
+                emit("  ud2");
+            }
+        }
+        HirExprKind::HContinue => {
+            let n = len(@asmst::loop_continues);
+            if n > 0 {
+                emit("  jmp " + list_get(@asmst::loop_continues, n - 1));
+            } else {
+                emit("  ud2");
+            }
+        }
+        HirExprKind::HBlock(stmts, tail_opt) => {
+            emit_stmts(stmts);
+            match tail_opt {
+                HirExprOpt::SomeHirExpr(tail) => {
+                    emit_expr(tail);
+                }
+                HirExprOpt::NoHirExpr => {
+                    emit("  xor eax, eax");
+                }
+            }
+        }
+        HirExprKind::HStructInit(sid, fields) => {
+            emit_struct_init(sid, fields);
+        }
+        HirExprKind::HEnumInit(_eid, variant, args) => {
+            emit_enum_init(variant, args);
+        }
+        HirExprKind::HField(base, field) => {
+            emit_expr(base);
+            let off = to_string(field * 8);
+            if ty_is_float(ety) {
+                emit("  movsd xmm0, qword ptr [rax + " + off + "]");
+            } else if ty_has_value(ety) {
+                emit("  mov rax, qword ptr [rax + " + off + "]");
+            } else {
+                emit("  xor eax, eax");
+            }
+        }
+        HirExprKind::HGroupField(access) => {
+            let fty = group_field_ty(access.kind, access.field);
+            emit_load_group(access.kind, access.field, fty);
+        }
+        HirExprKind::HMatch(scrut, arms) => {
+            emit_match(scrut, arms, ety);
+        }
+        HirExprKind::HError => {
+            emit("  xor eax, eax");
+        }
+    }
+}
+
+fun emit_binary_fallback(lhs: HirExpr, rhs: HirExpr) {
+    emit_expr(lhs);
+    emit_expr(rhs);
+    emit("  xor eax, eax");
+}
+
+fun emit_eval_pair(lhs: HirExpr, rhs: HirExpr, want_float: Bool) {
+    emit_expr(lhs);
+    let slot = save_temp(lhs.ty);
+    emit_expr(rhs);
+    if want_float {
+        emit("  movapd xmm1, xmm0");
+        emit("  movsd xmm0, qword ptr " + slot_mem(slot));
+    } else {
+        emit("  mov rcx, rax");
+        emit("  mov rax, qword ptr " + slot_mem(slot));
+    }
+}
+
+fun emit_and_short(lhs: HirExpr, rhs: HirExpr, is_and: Bool) {
+    emit_expr(lhs);
+    let slot = alloc_temp();
+    let rhs_lab = label_new(".Lsc_rhs_");
+    let end_lab = label_new(".Lsc_end_");
+    emit("  test rax, rax");
+    if is_and {
+        emit("  jne " + rhs_lab);
+    } else {
+        emit("  je " + rhs_lab);
+    }
+    emit("  mov qword ptr " + slot_mem(slot) + ", rax");
+    emit("  jmp " + end_lab);
+    emit(rhs_lab + ":");
+    emit_expr(rhs);
+    emit("  mov qword ptr " + slot_mem(slot) + ", rax");
+    emit(end_lab + ":");
+    emit("  mov rax, qword ptr " + slot_mem(slot));
+}
+
+fun emit_equality(lhs: HirExpr, rhs: HirExpr, is_eq: Bool) {
+    let lt = lhs.ty;
+    match lt {
+        Type::UnitType => {
+            emit_expr(lhs);
+            emit_expr(rhs);
+            if is_eq {
+                emit("  mov eax, 1");
+            } else {
+                emit("  xor eax, eax");
+            }
+        }
+        Type::IntType => {
+            emit_eval_pair(lhs, rhs, false);
+            emit("  cmp rax, rcx");
+            if is_eq {
+                emit("  sete al");
+            } else {
+                emit("  setne al");
+            }
+            emit("  movzx eax, al");
+        }
+        Type::BoolType => {
+            emit_eval_pair(lhs, rhs, false);
+            emit("  cmp rax, rcx");
+            if is_eq {
+                emit("  sete al");
+            } else {
+                emit("  setne al");
+            }
+            emit("  movzx eax, al");
+        }
+        Type::FloatType => {
+            emit_eval_pair(lhs, rhs, true);
+            emit("  ucomisd xmm0, xmm1");
+            if is_eq {
+                emit("  sete al");
+                emit("  setnp dl");
+                emit("  and al, dl");
+            } else {
+                emit("  setne al");
+                emit("  setp dl");
+                emit("  or al, dl");
+            }
+            emit("  movzx eax, al");
+        }
+        Type::StringType => {
+            emit_eval_pair(lhs, rhs, false);
+            emit("  mov rdi, rax");
+            emit("  mov rsi, rcx");
+            emit("  call veyr_fn___veyr_rt_streq");
+            emit("  movzx eax, al");
+            if not is_eq {
+                emit("  xor eax, 1");
+            }
+        }
+        _ => {
+            emit_binary_fallback(lhs, rhs);
+        }
+    }
+}
+
+fun emit_numeric_or_cmp(op: BinOp, lhs: HirExpr, rhs: HirExpr, lt: Type) {
+    match op {
+        BinOp::AddOp => {
+            match lt {
+                Type::IntType => {
+                    emit_eval_pair(lhs, rhs, false);
+                    emit("  add rax, rcx");
+                }
+                Type::FloatType => {
+                    emit_eval_pair(lhs, rhs, true);
+                    emit("  addsd xmm0, xmm1");
+                }
+                Type::StringType => {
+                    emit_eval_pair(lhs, rhs, false);
+                    emit("  mov rdi, rax");
+                    emit("  mov rsi, rcx");
+                    emit("  call veyr_fn___veyr_rt_concat_str");
+                }
+                _ => {
+                    emit_binary_fallback(lhs, rhs);
+                }
+            }
+        }
+        BinOp::SubOp => {
+            match lt {
+                Type::IntType => {
+                    emit_eval_pair(lhs, rhs, false);
+                    emit("  sub rax, rcx");
+                }
+                Type::FloatType => {
+                    emit_eval_pair(lhs, rhs, true);
+                    emit("  subsd xmm0, xmm1");
+                }
+                _ => {
+                    emit_binary_fallback(lhs, rhs);
+                }
+            }
+        }
+        BinOp::MulOp => {
+            match lt {
+                Type::IntType => {
+                    emit_eval_pair(lhs, rhs, false);
+                    emit("  imul rax, rcx");
+                }
+                Type::FloatType => {
+                    emit_eval_pair(lhs, rhs, true);
+                    emit("  mulsd xmm0, xmm1");
+                }
+                _ => {
+                    emit_binary_fallback(lhs, rhs);
+                }
+            }
+        }
+        BinOp::DivOp => {
+            match lt {
+                Type::IntType => {
+                    emit_eval_pair(lhs, rhs, false);
+                    emit("  cqo");
+                    emit("  idiv rcx");
+                }
+                Type::FloatType => {
+                    emit_eval_pair(lhs, rhs, true);
+                    emit("  divsd xmm0, xmm1");
+                }
+                _ => {
+                    emit_binary_fallback(lhs, rhs);
+                }
+            }
+        }
+        BinOp::RemOp => {
+            match lt {
+                Type::IntType => {
+                    emit_eval_pair(lhs, rhs, false);
+                    emit("  cqo");
+                    emit("  idiv rcx");
+                    emit("  mov rax, rdx");
+                }
+                _ => {
+                    emit_binary_fallback(lhs, rhs);
+                }
+            }
+        }
+        BinOp::LtOp => {
+            match lt {
+                Type::IntType => {
+                    emit_eval_pair(lhs, rhs, false);
+                    emit("  cmp rax, rcx");
+                    emit("  setl al");
+                    emit("  movzx eax, al");
+                }
+                Type::FloatType => {
+                    emit_eval_pair(lhs, rhs, true);
+                    emit("  ucomisd xmm0, xmm1");
+                    emit("  setb al");
+                    emit("  setnp dl");
+                    emit("  and al, dl");
+                    emit("  movzx eax, al");
+                }
+                _ => {
+                    emit_binary_fallback(lhs, rhs);
+                }
+            }
+        }
+        BinOp::LeOp => {
+            match lt {
+                Type::IntType => {
+                    emit_eval_pair(lhs, rhs, false);
+                    emit("  cmp rax, rcx");
+                    emit("  setle al");
+                    emit("  movzx eax, al");
+                }
+                Type::FloatType => {
+                    emit_eval_pair(lhs, rhs, true);
+                    emit("  ucomisd xmm0, xmm1");
+                    emit("  setbe al");
+                    emit("  setnp dl");
+                    emit("  and al, dl");
+                    emit("  movzx eax, al");
+                }
+                _ => {
+                    emit_binary_fallback(lhs, rhs);
+                }
+            }
+        }
+        BinOp::GtOp => {
+            match lt {
+                Type::IntType => {
+                    emit_eval_pair(lhs, rhs, false);
+                    emit("  cmp rax, rcx");
+                    emit("  setg al");
+                    emit("  movzx eax, al");
+                }
+                Type::FloatType => {
+                    emit_eval_pair(lhs, rhs, true);
+                    emit("  ucomisd xmm0, xmm1");
+                    emit("  seta al");
+                    emit("  setnp dl");
+                    emit("  and al, dl");
+                    emit("  movzx eax, al");
+                }
+                _ => {
+                    emit_binary_fallback(lhs, rhs);
+                }
+            }
+        }
+        BinOp::GeOp => {
+            match lt {
+                Type::IntType => {
+                    emit_eval_pair(lhs, rhs, false);
+                    emit("  cmp rax, rcx");
+                    emit("  setge al");
+                    emit("  movzx eax, al");
+                }
+                Type::FloatType => {
+                    emit_eval_pair(lhs, rhs, true);
+                    emit("  ucomisd xmm0, xmm1");
+                    emit("  setae al");
+                    emit("  setnp dl");
+                    emit("  and al, dl");
+                    emit("  movzx eax, al");
+                }
+                _ => {
+                    emit_binary_fallback(lhs, rhs);
+                }
+            }
+        }
+        _ => {
+            emit_binary_fallback(lhs, rhs);
+        }
+    }
+}
+
+fun emit_binary(op: BinOp, lhs: HirExpr, rhs: HirExpr) {
+    match op {
+        BinOp::AndOp => {
+            emit_and_short(lhs, rhs, true);
+        }
+        BinOp::OrOp => {
+            emit_and_short(lhs, rhs, false);
+        }
+        BinOp::EqOp => {
+            emit_equality(lhs, rhs, true);
+        }
+        BinOp::NeOp => {
+            emit_equality(lhs, rhs, false);
+        }
+        _ => {
+            emit_numeric_or_cmp(op, lhs, rhs, lhs.ty);
+        }
+    }
+}
+
+fun emit_if(cond: HirExpr, then_e: HirExpr, else_opt: HirExprOpt, result_ty: Type) {
+    emit_expr(cond);
+    match else_opt {
+        HirExprOpt::NoHirExpr => {
+            let end_lab = label_new(".Lif_end_");
+            emit("  test rax, rax");
+            emit("  je " + end_lab);
+            emit_expr(then_e);
+            emit(end_lab + ":");
+            emit("  xor eax, eax");
+        }
+        HirExprOpt::SomeHirExpr(else_e) => {
+            let else_lab = label_new(".Lif_else_");
+            let end_lab = label_new(".Lif_end_");
+            emit("  test rax, rax");
+            emit("  je " + else_lab);
+            if ty_has_value(result_ty) {
+                let slot = alloc_temp();
+                emit_expr(then_e);
+                save_result_to_slot(slot, result_ty);
+                emit("  jmp " + end_lab);
+                emit(else_lab + ":");
+                emit_expr(else_e);
+                save_result_to_slot(slot, result_ty);
+                emit(end_lab + ":");
+                load_slot_ty(slot, result_ty);
+            } else {
+                emit_expr(then_e);
+                emit("  jmp " + end_lab);
+                emit(else_lab + ":");
+                emit_expr(else_e);
+                emit(end_lab + ":");
+                emit("  xor eax, eax");
+            }
+        }
+    }
+}
+
+fun emit_while(cond: HirExpr, body: HirExpr) {
+    let header = label_new(".Lwhile_head_");
+    let exit_lab = label_new(".Lwhile_exit_");
+    emit(header + ":");
+    emit_expr(cond);
+    emit("  test rax, rax");
+    emit("  je " + exit_lab);
+    push(@asmst::loop_breaks, exit_lab);
+    push(@asmst::loop_continues, header);
+    emit_expr(body);
+    let _popped_break = list_pop(@asmst::loop_breaks);
+    let _popped_continue = list_pop(@asmst::loop_continues);
+    emit("  jmp " + header);
+    emit(exit_lab + ":");
+    emit("  xor eax, eax");
+}
+
+fun emit_return(opt: HirExprOpt) {
+    let ret = @asmst::cur_ret;
+    match opt {
+        HirExprOpt::SomeHirExpr(value) => {
+            emit_expr(value);
+            if ty_is_float(ret) {
+                // value already in xmm0
+            } else if ty_has_value(ret) {
+                // value already in rax
+            } else {
+                emit("  xor eax, eax");
+            }
+        }
+        HirExprOpt::NoHirExpr => {
+            if ty_is_float(ret) {
+                emit("  pxor xmm0, xmm0");
+            } else {
+                emit("  xor eax, eax");
+            }
+        }
+    }
+    emit("  jmp " + @asmst::cur_end);
+}
+
+fun emit_struct_init(sid: Int, fields: List<HirFieldValue>) {
+    var word_count = 1;
+    if sid >= 0 and sid < len(@asmst::structs) {
+        let count = len(list_get(@asmst::structs, sid).fields);
+        if count > word_count {
+            word_count = count;
+        }
+    }
+    emit("  mov rdi, " + to_string(word_count * 8));
+    emit("  call veyr_fn___veyr_rt_alloc");
+    let ptr_slot = alloc_temp();
+    emit("  mov qword ptr " + slot_mem(ptr_slot) + ", rax");
+    var i = 0;
+    while i < len(fields) {
+        let fv = list_get(fields, i);
+        emit_expr(fv.value);
+        emit("  mov rcx, qword ptr " + slot_mem(ptr_slot));
+        let off = to_string(fv.field * 8);
+        if ty_is_float(fv.value.ty) {
+            emit("  movsd qword ptr [rcx + " + off + "], xmm0");
+        } else {
+            emit("  mov qword ptr [rcx + " + off + "], rax");
+        }
+        i = i + 1;
+    }
+    emit("  mov rax, qword ptr " + slot_mem(ptr_slot));
+}
+
+fun emit_enum_init(variant: Int, args: List<HirExpr>) {
+    let size = 8 + len(args) * 8;
+    emit("  mov rdi, " + to_string(size));
+    emit("  call veyr_fn___veyr_rt_alloc");
+    let ptr_slot = alloc_temp();
+    emit("  mov qword ptr " + slot_mem(ptr_slot) + ", rax");
+    emit("  mov rcx, qword ptr " + slot_mem(ptr_slot));
+    emit("  movabs rax, " + to_string(variant));
+    emit("  mov qword ptr [rcx], rax");
+    var i = 0;
+    while i < len(args) {
+        let a = list_get(args, i);
+        emit_expr(a);
+        emit("  mov rcx, qword ptr " + slot_mem(ptr_slot));
+        let off = to_string(8 + i * 8);
+        if ty_is_float(a.ty) {
+            emit("  movsd qword ptr [rcx + " + off + "], xmm0");
+        } else {
+            emit("  mov qword ptr [rcx + " + off + "], rax");
+        }
+        i = i + 1;
+    }
+    emit("  mov rax, qword ptr " + slot_mem(ptr_slot));
+}
+
+// --- Calls and builtins ----------------------------------------------------
+
+fun eval_args_to_slots(args: List<HirExpr>) -> List<Int> {
+    let slots: List<Int> = list();
+    var i = 0;
+    while i < len(args) {
+        let a = list_get(args, i);
+        emit_expr(a);
+        let slot = save_temp(a.ty);
+        push(slots, slot);
+        i = i + 1;
+    }
+    slots
+}
+
+fun emit_function_call(fid: Int, args: List<HirExpr>) {
+    let slots = eval_args_to_slots(args);
+    var int_idx = 0;
+    var float_idx = 0;
+    var overflow = 0;
+    var i = 0;
+    while i < len(args) {
+        let is_float = ty_is_float(list_get(args, i).ty);
+        if is_float {
+            if float_idx < 8 {
+                float_idx = float_idx + 1;
+            } else {
+                overflow = overflow + 1;
+            }
+        } else {
+            if int_idx < 6 {
+                int_idx = int_idx + 1;
+            } else {
+                overflow = overflow + 1;
+            }
+        }
+        i = i + 1;
+    }
+    var stack_bytes = 0;
+    if overflow > 0 {
+        stack_bytes = ((overflow * 8 + 15) / 16) * 16;
+        emit("  sub rsp, " + to_string(stack_bytes));
+        int_idx = 0;
+        float_idx = 0;
+        var stack_idx = 0;
+        i = 0;
+        while i < len(args) {
+            let is_float = ty_is_float(list_get(args, i).ty);
+            var goes_stack = false;
+            if is_float {
+                if float_idx < 8 {
+                    float_idx = float_idx + 1;
+                } else {
+                    goes_stack = true;
+                }
+            } else {
+                if int_idx < 6 {
+                    int_idx = int_idx + 1;
+                } else {
+                    goes_stack = true;
+                }
+            }
+            if goes_stack {
+                let slot = list_get(slots, i);
+                emit("  mov rax, qword ptr " + slot_mem(slot));
+                emit("  mov qword ptr [rsp + " + to_string(stack_idx * 8) + "], rax");
+                stack_idx = stack_idx + 1;
+            }
+            i = i + 1;
+        }
+    }
+    int_idx = 0;
+    float_idx = 0;
+    i = 0;
+    while i < len(args) {
+        let is_float = ty_is_float(list_get(args, i).ty);
+        let slot = list_get(slots, i);
+        if is_float {
+            if float_idx < 8 {
+                emit("  movsd " + float_arg_reg(float_idx) + ", qword ptr " + slot_mem(slot));
+                float_idx = float_idx + 1;
+            }
+        } else {
+            if int_idx < 6 {
+                emit("  mov " + int_arg_reg(int_idx) + ", qword ptr " + slot_mem(slot));
+                int_idx = int_idx + 1;
+            }
+        }
+        i = i + 1;
+    }
+    var sym = "veyr_fn_unknown";
+    if fid >= 0 and fid < len(@asmst::func_symbols) {
+        sym = list_get(@asmst::func_symbols, fid);
+    }
+    emit("  call " + sym);
+    if overflow > 0 {
+        emit("  add rsp, " + to_string(stack_bytes));
+    }
+}
+
+fun emit_from_raw_result(ty: Type) {
+    if ty_is_float(ty) {
+        emit("  movq xmm0, rax");
+    } else if ty_is_bool(ty) {
+        emit("  movzx eax, al");
+    } else if ty_has_value(ty) {
+        // rax already holds the raw value or pointer
+    } else {
+        emit("  xor eax, eax");
+    }
+}
+
+fun ty_is_bool(ty: Type) -> Bool {
+    match ty {
+        Type::BoolType => true,
+        _ => false,
+    }
+}
+
+fun emit_builtin(name: String, args: List<HirExpr>) {
+    if name == "print" or name == "println" {
+        let newline = name == "println";
+        let a = list_get(args, 0);
+        let aty = a.ty;
+        emit_expr(a);
+        let slot = save_temp(aty);
+        match aty {
+            Type::IntType => {
+                emit("  mov rdi, qword ptr " + slot_mem(slot));
+                if newline {
+                    emit("  call veyr_fn___veyr_rt_println_i64");
+                } else {
+                    emit("  call veyr_fn___veyr_rt_print_i64");
+                }
+            }
+            Type::FloatType => {
+                emit("  movsd xmm0, qword ptr " + slot_mem(slot));
+                if newline {
+                    emit("  call veyr_fn___veyr_rt_println_f64");
+                } else {
+                    emit("  call veyr_fn___veyr_rt_print_f64");
+                }
+            }
+            Type::BoolType => {
+                emit("  mov rdi, qword ptr " + slot_mem(slot));
+                if newline {
+                    emit("  call veyr_fn___veyr_rt_println_bool");
+                } else {
+                    emit("  call veyr_fn___veyr_rt_print_bool");
+                }
+            }
+            Type::StringType => {
+                emit("  mov rdi, qword ptr " + slot_mem(slot));
+                if newline {
+                    emit("  call veyr_fn___veyr_rt_println_str");
+                } else {
+                    emit("  call veyr_fn___veyr_rt_print_str");
+                }
+            }
+            _ => {}
+        }
+        emit("  xor eax, eax");
+        return;
+    }
+    if name == "len" or name == "list_len" {
+        let a = list_get(args, 0);
+        let aty = a.ty;
+        emit_expr(a);
+        let slot = save_temp(aty);
+        emit("  mov rdi, qword ptr " + slot_mem(slot));
+        if name == "list_len" or ty_is_list(aty) {
+            emit("  call veyr_fn___veyr_rt_list_len");
+        } else {
+            emit("  call veyr_fn___veyr_rt_len_str");
+        }
+        return;
+    }
+    if name == "to_string" {
+        let a = list_get(args, 0);
+        let aty = a.ty;
+        emit_expr(a);
+        match aty {
+            Type::IntType => {
+                emit("  mov rdi, rax");
+                emit("  call veyr_fn___veyr_rt_to_string_i64");
+            }
+            Type::FloatType => {
+                emit("  call veyr_fn___veyr_rt_to_string_f64");
+            }
+            Type::BoolType => {
+                emit("  mov rdi, rax");
+                emit("  call veyr_fn___veyr_rt_to_string_bool");
+            }
+            Type::StringType => {
+                // identity
+            }
+            _ => {
+                emit("  xor eax, eax");
+            }
+        }
+        return;
+    }
+    if name == "to_float" {
+        let a = list_get(args, 0);
+        emit_expr(a);
+        emit("  cvtsi2sd xmm0, rax");
+        return;
+    }
+    if name == "panic" {
+        let a = list_get(args, 0);
+        emit_expr(a);
+        emit("  mov rdi, rax");
+        emit("  call veyr_fn___veyr_rt_panic");
+        emit("  ud2");
+        return;
+    }
+    if name == "assert" {
+        let a = list_get(args, 0);
+        emit_expr(a);
+        emit("  mov rdi, rax");
+        emit("  call veyr_fn___veyr_rt_assert");
+        emit("  xor eax, eax");
+        return;
+    }
+    if name == "read_file" {
+        let a = list_get(args, 0);
+        emit_expr(a);
+        emit("  mov rdi, rax");
+        emit("  call veyr_fn___veyr_rt_read_file");
+        return;
+    }
+    if name == "write_file" {
+        let slots = eval_args_to_slots(args);
+        emit("  mov rdi, qword ptr " + slot_mem(list_get(slots, 0)));
+        emit("  mov rsi, qword ptr " + slot_mem(list_get(slots, 1)));
+        emit("  call veyr_fn___veyr_rt_write_file");
+        emit("  xor eax, eax");
+        return;
+    }
+    if name == "arg_count" {
+        emit("  call veyr_fn___veyr_rt_arg_count");
+        return;
+    }
+    if name == "arg" {
+        let a = list_get(args, 0);
+        emit_expr(a);
+        emit("  mov rdi, rax");
+        emit("  call veyr_fn___veyr_rt_arg");
+        return;
+    }
+    if name == "byte_at" {
+        let slots = eval_args_to_slots(args);
+        emit("  mov rdi, qword ptr " + slot_mem(list_get(slots, 0)));
+        emit("  mov rsi, qword ptr " + slot_mem(list_get(slots, 1)));
+        emit("  call veyr_fn___veyr_rt_byte_at");
+        return;
+    }
+    if name == "slice" {
+        let slots = eval_args_to_slots(args);
+        emit("  mov rdi, qword ptr " + slot_mem(list_get(slots, 0)));
+        emit("  mov rsi, qword ptr " + slot_mem(list_get(slots, 1)));
+        emit("  mov rdx, qword ptr " + slot_mem(list_get(slots, 2)));
+        emit("  call veyr_fn___veyr_rt_slice");
+        return;
+    }
+    if name == "byte_to_string" {
+        let a = list_get(args, 0);
+        emit_expr(a);
+        emit("  mov rdi, rax");
+        emit("  call veyr_fn___veyr_rt_byte_to_string");
+        return;
+    }
+    if name == "list" {
+        emit("  call veyr_fn___veyr_rt_list_new");
+        return;
+    }
+    if name == "push" {
+        let slots = eval_args_to_slots(args);
+        emit("  mov rdi, qword ptr " + slot_mem(list_get(slots, 0)));
+        emit("  mov rsi, qword ptr " + slot_mem(list_get(slots, 1)));
+        emit("  call veyr_fn___veyr_rt_list_push");
+        emit("  xor eax, eax");
+        return;
+    }
+    if name == "list_get" {
+        let slots = eval_args_to_slots(args);
+        let elem_ty = list_elem_ty(list_get(args, 0).ty);
+        emit("  mov rdi, qword ptr " + slot_mem(list_get(slots, 0)));
+        emit("  mov rsi, qword ptr " + slot_mem(list_get(slots, 1)));
+        emit("  call veyr_fn___veyr_rt_list_get");
+        emit_from_raw_result(elem_ty);
+        return;
+    }
+    if name == "list_set" {
+        let slots = eval_args_to_slots(args);
+        emit("  mov rdi, qword ptr " + slot_mem(list_get(slots, 0)));
+        emit("  mov rsi, qword ptr " + slot_mem(list_get(slots, 1)));
+        emit("  mov rdx, qword ptr " + slot_mem(list_get(slots, 2)));
+        emit("  call veyr_fn___veyr_rt_list_set");
+        emit("  xor eax, eax");
+        return;
+    }
+    if name == "list_pop" {
+        let a = list_get(args, 0);
+        let elem_ty = list_elem_ty(a.ty);
+        emit_expr(a);
+        emit("  mov rdi, rax");
+        emit("  call veyr_fn___veyr_rt_list_pop");
+        emit_from_raw_result(elem_ty);
+        return;
+    }
+    if name == "join" {
+        let a = list_get(args, 0);
+        emit_expr(a);
+        emit("  mov rdi, rax");
+        emit("  call veyr_fn___veyr_rt_list_join");
+        return;
+    }
+    // Compiler/runtime internal primitives (used by selfhost/runtime.veyr).
+    if name == "__veyr_addr_of" {
+        let value = list_get(args, 0);
+        emit_expr(value);
+        if ty_is_string(value.ty) {
+            let done = label_new(".Laddr_");
+            emit("  test rax, rax");
+            emit("  je " + done);
+            emit("  add rax, 8");
+            emit(done + ":");
+        }
+        return;
+    }
+    if name == "__veyr_str_from_addr" or name == "__veyr_list_from_addr" {
+        emit_expr(list_get(args, 0));
+        return;
+    }
+    if name == "__veyr_load8" {
+        emit_expr(list_get(args, 0));
+        emit("  movzx eax, byte ptr [rax]");
+        return;
+    }
+    if name == "__veyr_load64" {
+        emit_expr(list_get(args, 0));
+        emit("  mov rax, qword ptr [rax]");
+        return;
+    }
+    if name == "__veyr_store8" {
+        let slots = eval_args_to_slots(args);
+        emit("  mov rcx, qword ptr " + slot_mem(list_get(slots, 0)));
+        emit("  mov rax, qword ptr " + slot_mem(list_get(slots, 1)));
+        emit("  mov byte ptr [rcx], al");
+        emit("  xor eax, eax");
+        return;
+    }
+    if name == "__veyr_store64" {
+        let slots = eval_args_to_slots(args);
+        emit("  mov rcx, qword ptr " + slot_mem(list_get(slots, 0)));
+        emit("  mov rax, qword ptr " + slot_mem(list_get(slots, 1)));
+        emit("  mov qword ptr [rcx], rax");
+        emit("  xor eax, eax");
+        return;
+    }
+    if name == "__veyr_sp" {
+        emit("  mov rax, rsp");
+        return;
+    }
+    if name == "__veyr_boot_sp" {
+        emit("  mov rax, qword ptr [rip + veyr_boot_sp]");
+        return;
+    }
+    if name == "__veyr_boot_argc" {
+        emit("  mov rax, qword ptr [rip + veyr_boot_argc]");
+        return;
+    }
+    if name == "__veyr_boot_argv" {
+        emit("  mov rax, qword ptr [rip + veyr_boot_argv]");
+        return;
+    }
+    if name == "__veyr_boot_envp" {
+        emit("  mov rax, qword ptr [rip + veyr_boot_envp]");
+        return;
+    }
+    if name == "__veyr_state_addr" {
+        emit("  lea rax, [rip + veyr_rt_state]");
+        return;
+    }
+    if name == "__veyr_syscall6" {
+        let slots = eval_args_to_slots(args);
+        emit("  mov rax, qword ptr " + slot_mem(list_get(slots, 0)));
+        emit("  mov rdi, qword ptr " + slot_mem(list_get(slots, 1)));
+        emit("  mov rsi, qword ptr " + slot_mem(list_get(slots, 2)));
+        emit("  mov rdx, qword ptr " + slot_mem(list_get(slots, 3)));
+        emit("  mov r10, qword ptr " + slot_mem(list_get(slots, 4)));
+        emit("  mov r8, qword ptr " + slot_mem(list_get(slots, 5)));
+        emit("  mov r9, qword ptr " + slot_mem(list_get(slots, 6)));
+        emit("  syscall");
+        return;
+    }
+    if name == "__veyr_f64_to_i64" {
+        emit_expr(list_get(args, 0));
+        emit("  cvttsd2si rax, xmm0");
+        return;
+    }
+    if name == "__veyr_f64_bits" {
+        emit_expr(list_get(args, 0));
+        emit("  movq rax, xmm0");
+        return;
+    }
+    if name == "__veyr_f64_from_bits" {
+        emit_expr(list_get(args, 0));
+        emit("  movq xmm0, rax");
+        return;
+    }
+    if name == "__veyr_bit_and" or name == "__veyr_bit_or" or name == "__veyr_bit_xor"
+        or name == "__veyr_shl" or name == "__veyr_ushr" or name == "__veyr_sar" {
+        let slots = eval_args_to_slots(args);
+        emit("  mov rax, qword ptr " + slot_mem(list_get(slots, 0)));
+        emit("  mov rcx, qword ptr " + slot_mem(list_get(slots, 1)));
+        if name == "__veyr_bit_and" {
+            emit("  and rax, rcx");
+        } else if name == "__veyr_bit_or" {
+            emit("  or rax, rcx");
+        } else if name == "__veyr_bit_xor" {
+            emit("  xor rax, rcx");
+        } else if name == "__veyr_shl" {
+            emit("  shl rax, cl");
+        } else if name == "__veyr_ushr" {
+            emit("  shr rax, cl");
+        } else {
+            emit("  sar rax, cl");
+        }
+        return;
+    }
+    emit("  xor eax, eax");
+}
+
+// --- Statements ------------------------------------------------------------
+
+fun emit_stmt(stmt: HirStmt) {
+    match stmt.kind {
+        HirStmtKind::HLet(local, init) => {
+            emit_expr(init);
+            emit_store_local(local);
+        }
+        HirStmtKind::HAssign(local, value) => {
+            emit_expr(value);
+            emit_store_local(local);
+        }
+        HirStmtKind::HGroupInit(access, inits) => {
+            var i = 0;
+            while i < len(inits) {
+                emit_expr(list_get(inits, i));
+                let fty = group_field_ty(access.kind, i);
+                emit_store_group(access.kind, i, fty);
+                i = i + 1;
+            }
+        }
+        HirStmtKind::HGroupAssign(access, value) => {
+            emit_expr(value);
+            let fty = group_field_ty(access.kind, access.field);
+            emit_store_group(access.kind, access.field, fty);
+        }
+        HirStmtKind::HFieldAssign(base, field, value) => {
+            emit_expr(base);
+            let ptr_slot = alloc_temp();
+            emit("  mov qword ptr " + slot_mem(ptr_slot) + ", rax");
+            emit_expr(value);
+            emit("  mov rcx, qword ptr " + slot_mem(ptr_slot));
+            let fty = field_ty_of_base(base.ty, field);
+            let off = to_string(field * 8);
+            if ty_is_float(fty) {
+                emit("  movsd qword ptr [rcx + " + off + "], xmm0");
+            } else {
+                emit("  mov qword ptr [rcx + " + off + "], rax");
+            }
+        }
+        HirStmtKind::HExpr(expr) => {
+            emit_expr(expr);
+        }
+    }
+}
+
+fun emit_stmts(stmts: List<HirStmt>) {
+    var i = 0;
+    while i < len(stmts) {
+        emit_stmt(list_get(stmts, i));
+        i = i + 1;
+    }
+}
+
+// --- Match -----------------------------------------------------------------
+
+fun emit_match(scrut: HirExpr, arms: List<HirArm>, result_ty: Type) {
+    emit_expr(scrut);
+    let scrut_slot = save_temp(scrut.ty);
+    if len(arms) == 0 {
+        emit("  ud2");
+        return;
+    }
+    let has_val = ty_has_value(result_ty);
+    var result_slot = 0;
+    if has_val {
+        result_slot = alloc_temp();
+    }
+    let merge = label_new(".Lmatch_merge_");
+    var i = 0;
+    while i < len(arms) {
+        let arm = list_get(arms, i);
+        let test_lab = label_new(".Lmatch_test_");
+        let success_lab = label_new(".Lmatch_ok_");
+        let next_lab = label_new(".Lmatch_next_");
+        emit(test_lab + ":");
+        emit_pat_test(arm.pattern, scrut_slot, success_lab, next_lab);
+        emit(success_lab + ":");
+        emit_pat_bind(arm.pattern, scrut_slot);
+        match arm.guard {
+            HirExprOpt::NoHirExpr => {}
+            HirExprOpt::SomeHirExpr(guard) => {
+                emit_expr(guard);
+                emit("  test rax, rax");
+                emit("  je " + next_lab);
+            }
+        }
+        emit_expr(arm.body);
+        if has_val {
+            save_result_to_slot(result_slot, result_ty);
+        }
+        emit("  jmp " + merge);
+        emit(next_lab + ":");
+        i = i + 1;
+    }
+    emit("  ud2");
+    emit(merge + ":");
+    if has_val {
+        load_slot_ty(result_slot, result_ty);
+    } else {
+        emit("  xor eax, eax");
+    }
+}
+
+// --- Functions and program -------------------------------------------------
+
+fun emit_function(func: HirFunction, symbol: String, is_main_export: Bool, is_init: Bool) {
+    @asmst::cur_locals = func.locals;
+    @asmst::cur_local_groups = func.local_groups;
+    @asmst::cur_ret = func.ret;
+    @asmst::cur_end = label_new(".Lend_");
+    @asmst::body = list();
+    @asmst::loop_breaks = list();
+    @asmst::loop_continues = list();
+    @asmst::cur_group_bases = list();
+    var next_slot = len(func.locals);
+    var gi = 0;
+    while gi < len(func.local_groups) {
+        let grp = list_get(func.local_groups, gi);
+        push(@asmst::cur_group_bases, next_slot);
+        var words = len(grp.fields);
+        if words < 1 {
+            words = 1;
+        }
+        next_slot = next_slot + words;
+        gi = gi + 1;
+    }
+    @asmst::temp_next = next_slot;
+
+    if is_init {
+        var g = 0;
+        while g < len(@asmst::global_groups) {
+            let words = global_group_words(g);
+            emit("  lea rdi, [rip + veyr_group_" + to_string(g) + "]");
+            emit("  mov rsi, " + to_string(words * 8));
+            emit("  call veyr_fn___veyr_rt_gc_add_root");
+            g = g + 1;
+        }
+    }
+
+    emit_expr(func.body);
+
+    if ty_is_float(func.ret) {
+        // tail result is in xmm0
+    } else if ty_has_value(func.ret) {
+        // tail result is in rax
+    } else {
+        emit("  xor eax, eax");
+    }
+
+    let total_slots = @asmst::temp_next;
+    let frame = ((total_slots * 8 + 15) / 16) * 16;
+
+    if is_init {
+        push_out(".globl veyr_init");
+        push_out("veyr_init:");
+    } else if is_main_export {
+        push_out(".globl veyr_main");
+        push_out("veyr_main:");
+    } else {
+        push_out(symbol + ":");
+    }
+    push_out("  push rbp");
+    push_out("  mov rbp, rsp");
+    push_out("  sub rsp, " + to_string(frame));
+
+    var int_i = 0;
+    var float_i = 0;
+    var stack_i = 0;
+    var p = 0;
+    while p < len(func.params) {
+        let local_id = list_get(func.params, p);
+        let pty = local_ty(local_id);
+        let mem = slot_mem(local_id);
+        if ty_is_float(pty) {
+            if float_i < 8 {
+                push_out("  movsd qword ptr " + mem + ", " + float_arg_reg(float_i));
+                float_i = float_i + 1;
+            } else {
+                let disp = 16 + stack_i * 8;
+                push_out("  mov rax, qword ptr [rbp + " + to_string(disp) + "]");
+                push_out("  mov qword ptr " + mem + ", rax");
+                stack_i = stack_i + 1;
+            }
+        } else {
+            if int_i < 6 {
+                push_out("  mov qword ptr " + mem + ", " + int_arg_reg(int_i));
+                int_i = int_i + 1;
+            } else {
+                let disp = 16 + stack_i * 8;
+                push_out("  mov rax, qword ptr [rbp + " + to_string(disp) + "]");
+                push_out("  mov qword ptr " + mem + ", rax");
+                stack_i = stack_i + 1;
+            }
+        }
+        p = p + 1;
+    }
+
+    var bi = 0;
+    while bi < len(@asmst::body) {
+        push(@asmst::out_lines, list_get(@asmst::body, bi));
+        bi = bi + 1;
+    }
+    push_out(@asmst::cur_end + ":");
+    push_out("  leave");
+    push_out("  ret");
+}
+
+fun byte_list(text: String) -> String {
+    let parts: List<String> = list();
+    var i = 0;
+    while i < len(text) {
+        if i > 0 {
+            push(parts, ", ");
+        }
+        push(parts, to_string(byte_at(text, i)));
+        i = i + 1;
+    }
+    if len(parts) > 0 {
+        push(parts, ", ");
+    }
+    push(parts, "0");
+    join(parts)
+}
+
+fun emit_program(program: HirProgram) -> String {
+    @asmst::out_lines = list();
+    @asmst::strings = list();
+    @asmst::floats = list();
+    @asmst::label_next = 0;
+    @asmst::temp_next = 0;
+    @asmst::structs = program.structs;
+    @asmst::enums = program.enums;
+    @asmst::global_groups = program.groups;
+    @asmst::func_symbols = list();
+    var i = 0;
+    while i < len(program.functions) {
+        let func = list_get(program.functions, i);
+        var sym = "veyr_fn_" + func.name;
+        if func.name == "main" {
+            sym = "veyr_main";
+        }
+        push(@asmst::func_symbols, sym);
+        i = i + 1;
+    }
+    push_out(".intel_syntax noprefix");
+    push_out(".text");
+    i = 0;
+    while i < len(program.functions) {
+        let func = list_get(program.functions, i);
+        let sym = list_get(@asmst::func_symbols, i);
+        var is_main = false;
+        if func.name == "main" {
+            is_main = true;
+        }
+        emit_function(func, sym, is_main, false);
+        i = i + 1;
+    }
+    emit_function(program.init, "veyr_init", false, true);
+
+    push_out(".globl _start");
+    push_out("_start:");
+    push_out("  mov qword ptr [rip + veyr_boot_sp], rsp");
+    push_out("  mov rax, qword ptr [rsp]");
+    push_out("  mov qword ptr [rip + veyr_boot_argc], rax");
+    push_out("  lea rcx, [rsp + 8]");
+    push_out("  mov qword ptr [rip + veyr_boot_argv], rcx");
+    push_out("  lea rdx, [rsp + rax*8 + 16]");
+    push_out("  mov qword ptr [rip + veyr_boot_envp], rdx");
+    push_out("  xor rbp, rbp");
+    push_out("  call veyr_fn___veyr_rt_boot");
+    push_out("  call veyr_init");
+    push_out("  call veyr_main");
+    push_out("  call veyr_fn___veyr_rt_finish");
+    push_out("  mov eax, 60");
+    push_out("  xor edi, edi");
+    push_out("  syscall");
+
+    push_out(".bss");
+    push_out(".align 8");
+    push_out("veyr_boot_sp:");
+    push_out("  .zero 8");
+    push_out("veyr_boot_argc:");
+    push_out("  .zero 8");
+    push_out("veyr_boot_argv:");
+    push_out("  .zero 8");
+    push_out("veyr_boot_envp:");
+    push_out("  .zero 8");
+    push_out(".align 16");
+    push_out("veyr_rt_state:");
+    push_out("  .zero 256");
+    var g = 0;
+    while g < len(program.groups) {
+        let grp = list_get(program.groups, g);
+        var words = len(grp.fields);
+        if words < 1 {
+            words = 1;
+        }
+        push_out(".align 8");
+        push_out("veyr_group_" + to_string(g) + ":");
+        push_out("  .zero " + to_string(words * 8));
+        g = g + 1;
+    }
+    push_out(".section .rodata");
+    var s = 0;
+    while s < len(@asmst::strings) {
+        let text = list_get(@asmst::strings, s);
+        push_out(".Lstr" + to_string(s) + ":");
+        push_out("  .quad " + to_string(len(text)));
+        push_out("  .byte " + byte_list(text));
+        s = s + 1;
+    }
+    push_out(".align 8");
+    var f = 0;
+    while f < len(@asmst::floats) {
+        push_out(".LCf" + to_string(f) + ":");
+        push_out("  .quad " + list_get(@asmst::floats, f));
+        f = f + 1;
+    }
+    push_out(".section .note.GNU-stack,\"\",@progbits");
+    join(@asmst::out_lines)
+}
