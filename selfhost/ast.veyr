@@ -1,0 +1,219 @@
+// Abstract syntax tree for the VEYR-written compiler front end.
+//
+// Every node is a heap-backed struct or enum. Optional fields use small
+// dedicated enums (`TypeOpt`, `ExprOpt`) because the language has no
+// built-in Option yet.
+
+struct Ident {
+    name: String,
+    start: Int,
+    end: Int,
+}
+
+struct TypeRef {
+    name: String,
+    args: List<TypeRef>,
+    start: Int,
+    end: Int,
+}
+
+enum TypeOpt {
+    NoType,
+    SomeType(TypeRef),
+}
+
+struct Param {
+    name: Ident,
+    ty: TypeRef,
+}
+
+struct FieldDef {
+    name: Ident,
+    ty: TypeRef,
+}
+
+struct VariantDef {
+    name: Ident,
+    fields: List<TypeRef>,
+}
+
+struct StructDef {
+    name: Ident,
+    fields: List<FieldDef>,
+}
+
+struct EnumDef {
+    name: Ident,
+    variants: List<VariantDef>,
+}
+
+struct GroupFieldDef {
+    mutable: Bool,
+    name: Ident,
+    ty: TypeOpt,
+    init: Expr,
+}
+
+struct GroupDef {
+    name: Ident,
+    fields: List<GroupFieldDef>,
+}
+
+struct ImportDef {
+    path: String,
+}
+
+struct Function {
+    name: Ident,
+    params: List<Param>,
+    ret: TypeOpt,
+    body: Block,
+}
+
+enum ItemKind {
+    FunctionItem(Function),
+    StructItem(StructDef),
+    EnumItem(EnumDef),
+    GroupItem(GroupDef),
+    ImportItem(ImportDef),
+    ErrorItem,
+}
+
+struct Item {
+    kind: ItemKind,
+    start: Int,
+    end: Int,
+}
+
+struct Program {
+    items: List<Item>,
+}
+
+struct Block {
+    stmts: List<Stmt>,
+    tail: ExprOpt,
+    start: Int,
+    end: Int,
+}
+
+enum StmtKind {
+    LetStmt(Bool, Ident, TypeOpt, Expr),
+    AssignStmt(Expr, Expr),
+    GroupStmt(GroupDef),
+    ExprStmt(Expr),
+}
+
+struct Stmt {
+    kind: StmtKind,
+    start: Int,
+    end: Int,
+}
+
+enum ExprOpt {
+    NoExpr,
+    SomeExpr(Expr),
+}
+
+enum UnOp {
+    NegOp,
+    NotOp,
+}
+
+enum BinOp {
+    AddOp,
+    SubOp,
+    MulOp,
+    DivOp,
+    RemOp,
+    EqOp,
+    NeOp,
+    LtOp,
+    LeOp,
+    GtOp,
+    GeOp,
+    AndOp,
+    OrOp,
+}
+
+struct FieldInit {
+    name: Ident,
+    value: Expr,
+}
+
+struct MatchArm {
+    pattern: Pattern,
+    guard: ExprOpt,
+    body: Expr,
+    start: Int,
+    end: Int,
+}
+
+struct PatternField {
+    name: Ident,
+    pattern: Pattern,
+}
+
+enum PatternKind {
+    WildcardPat,
+    BindingPat(String),
+    IntPat(Int),
+    FloatPat(Float),
+    BoolPat(Bool),
+    StringPat(String),
+    UnitPat,
+    EnumPat(String, String, List<Pattern>),
+    StructPat(String, List<PatternField>),
+    ErrorPat,
+}
+
+struct Pattern {
+    kind: PatternKind,
+    start: Int,
+    end: Int,
+}
+
+struct IfExpr {
+    cond: Expr,
+    then_branch: Block,
+    else_branch: ExprOpt,
+}
+
+struct MatchExpr {
+    scrutinee: Expr,
+    arms: List<MatchArm>,
+}
+
+struct WhileExpr {
+    cond: Expr,
+    body: Block,
+}
+
+enum ExprKind {
+    IntLit(Int),
+    FloatLit(Float),
+    BoolLit(Bool),
+    StringLit(String),
+    UnitLit,
+    IdentExpr(String),
+    PathExpr(String, String),
+    GroupExpr(Ident, Ident),
+    BlockExpr(Block),
+    IfExpr(IfExpr),
+    MatchExpr(MatchExpr),
+    WhileExpr(WhileExpr),
+    ReturnExpr(ExprOpt),
+    BreakExpr,
+    ContinueExpr,
+    UnaryExpr(UnOp, Expr),
+    BinaryExpr(BinOp, Expr, Expr),
+    CallExpr(Expr, List<Expr>),
+    FieldExpr(Expr, Ident),
+    StructInitExpr(Ident, List<FieldInit>),
+    ErrorExpr,
+}
+
+struct Expr {
+    kind: ExprKind,
+    start: Int,
+    end: Int,
+}
