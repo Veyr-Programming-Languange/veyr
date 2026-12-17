@@ -1,0 +1,20 @@
+// `veyr-modules` driver: resolve an entry file's imports and print them.
+
+import "./modules.veyr";
+
+fun main() {
+    if arg_count() < 1 {
+        panic("usage: veyr-modules <entry.veyr>");
+    }
+    let set = resolve_modules(arg(0));
+    var i = 0;
+    while i < len(set.paths) {
+        println(list_get(set.paths, i));
+        i = i + 1;
+    }
+    var e = 0;
+    while e < len(set.errors) {
+        println("error: " + list_get(set.errors, e));
+        e = e + 1;
+    }
+}
