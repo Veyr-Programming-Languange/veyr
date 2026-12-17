@@ -1,0 +1,50 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write
+
+jobs:
+  linux-x86_64:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Set up Rust for the bootstrap compiler
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Build the self-hosted toolchain
+        run: sh scripts/bootstrap-selfhost.sh "$RUNNER_TEMP/veyr-dist"
+
+      - name: Package release files
+        run: |
+          set -eu
+          stage="$RUNNER_TEMP/stage"
+          mkdir -p "$stage/bin" "$stage/lib/veyr"
+          cp "$RUNNER_TEMP/veyr-dist/bin/veyr" "$stage/bin/veyr"
+          cp "$RUNNER_TEMP/veyr-dist/lib/veyr/runtime.veyr" "$stage/lib/veyr/runtime.veyr"
+          cp LICENSE "$stage/LICENSE"
+          tar -C "$stage" --sort=name --owner=0 --group=0 --numeric-owner \
+            -czf "$RUNNER_TEMP/veyr-linux-x86_64.tar.gz" .
+          (
+            cd "$RUNNER_TEMP"
+            sha256sum veyr-linux-x86_64.tar.gz > veyr-linux-x86_64.tar.gz.sha256
+          )
+
+      - name: Publish GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          set -eu
+          gh release view "$TAG" >/dev/null 2>&1 \
+            || gh release create "$TAG" --title "VEYR $TAG" --generate-notes
+          gh release upload "$TAG" \
+            "$RUNNER_TEMP/veyr-linux-x86_64.tar.gz" \
+            "$RUNNER_TEMP/veyr-linux-x86_64.tar.gz.sha256" \
+            --clobber

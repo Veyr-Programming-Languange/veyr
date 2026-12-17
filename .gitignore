@@ -1,2 +1,6 @@
 /target
 /dist
+/.taste-skill
+/website/node_modules
+/website/dist
+/website/.astro

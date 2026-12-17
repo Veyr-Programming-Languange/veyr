@@ -1,0 +1,27 @@
+{
+  "name": "veyr-docs",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "astro dev",
+    "build": "astro build && pagefind --site dist",
+    "preview": "astro preview",
+    "check": "astro check"
+  },
+  "dependencies": {
+    "@astrojs/mdx": "^8.2.0",
+    "@expressive-code/core": "^0.44.4",
+    "@fontsource-variable/bodoni-moda": "^5.3.1",
+    "@fontsource-variable/jetbrains-mono": "^5.3.1",
+    "@fontsource-variable/schibsted-grotesk": "^5.3.1",
+    "@fortawesome/fontawesome-free": "^7.3.1",
+    "astro": "^7.5.2",
+    "astro-expressive-code": "^0.44.4"
+  },
+  "devDependencies": {
+    "@astrojs/check": "^0.9.12",
+    "pagefind": "^1.6.0",
+    "typescript": "^5.9.3"
+  }
+}

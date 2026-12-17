@@ -1,0 +1,185 @@
+---
+import { getCollection, type CollectionEntry } from 'astro:content';
+import BaseLayout from './BaseLayout.astro';
+import SiteHeader from '../components/SiteHeader.astro';
+import SiteFooter from '../components/SiteFooter.astro';
+import { categories, docHref } from '../data/site';
+import '../styles/docs.css';
+
+interface Heading {
+  depth: number;
+  slug: string;
+  text: string;
+}
+
+interface Props {
+  entry: CollectionEntry<'docs'>;
+  headings?: Heading[];
+}
+
+const { entry, headings = [] } = Astro.props;
+const allDocs = (await getCollection('docs')).sort((a, b) => a.data.order - b.data.order);
+const groups = categories
+  .map((category) => ({
+    ...category,
+    items: allDocs.filter((doc) => doc.data.category === category.id),
+  }))
+  .filter((group) => group.items.length > 0);
+
+const currentHref = docHref(entry.id);
+const currentIndex = allDocs.findIndex((doc) => doc.id === entry.id);
+const prev = currentIndex > 0 ? allDocs[currentIndex - 1] : null;
+const next = currentIndex >= 0 && currentIndex < allDocs.length - 1 ? allDocs[currentIndex + 1] : null;
+const tocHeadings = headings.filter((heading) => heading.depth === 2 || heading.depth === 3);
+
+const activeNav =
+  entry.data.category === 'Language'
+    ? 'language'
+    : entry.data.category === 'Architecture'
+      ? 'architecture'
+      : entry.data.category === 'Reference'
+        ? 'cli'
+        : 'docs';
+---
+
+<BaseLayout title={`${entry.data.title} :: VEYR Docs`} description={entry.data.description} bodyClass="docs-page">
+  <SiteHeader active={activeNav} />
+
+  <button
+    class="docs-menu-toggle"
+    type="button"
+    aria-expanded="false"
+    aria-controls="docs-sidebar"
+  >
+    <i class="fa-solid fa-bars icon" aria-hidden="true"></i>
+    Documentation menu
+    <i class="fa-solid fa-chevron-down icon" aria-hidden="true"></i>
+  </button>
+
+  <div class:list={['docs-shell', { 'docs-shell--no-toc': tocHeadings.length === 0 }]}>
+    <aside class="docs-sidebar" id="docs-sidebar">
+      <nav aria-label="Documentation">
+        {
+          groups.map((group) => (
+            <div class="sidebar-group">
+              <p class="sidebar-heading">
+                <i class={`${group.icon} icon`} aria-hidden="true" />
+                {group.label}
+              </p>
+              <ul>
+                {group.items.map((doc) => {
+                  const href = docHref(doc.id);
+                  const isActive = href === currentHref;
+                  return (
+                    <li>
+                      <a href={href} class={isActive ? 'is-active' : ''} aria-current={isActive ? 'page' : undefined}>
+                        {doc.data.title}
+                      </a>
+                    </li>
+                  );
+                })}
+              </ul>
+            </div>
+          ))
+        }
+      </nav>
+    </aside>
+
+    <main class="docs-main" id="main-content">
+      <article class="docs-article prose" data-pagefind-body>
+        <header class="doc-header">
+          <h1>{entry.data.title}</h1>
+          <p class="doc-lead">{entry.data.description}</p>
+        </header>
+
+        <slot />
+
+        <nav class="doc-pager" aria-label="Documentation pagination" data-pagefind-ignore>
+          {
+            prev ? (
+              <a class="pager-link pager-link--prev" href={docHref(prev.id)}>
+                <span class="pager-label">
+                  <i class="fa-solid fa-arrow-left icon" aria-hidden="true" /> Previous
+                </span>
+                <span class="pager-title">{prev.data.title}</span>
+              </a>
+            ) : (
+              <span />
+            )
+          }
+          {
+            next ? (
+              <a class="pager-link pager-link--next" href={docHref(next.id)}>
+                <span class="pager-label">
+                  Next <i class="fa-solid fa-arrow-right icon" aria-hidden="true" />
+                </span>
+                <span class="pager-title">{next.data.title}</span>
+              </a>
+            ) : (
+              <span />
+            )
+          }
+        </nav>
+      </article>
+    </main>
+
+    {
+      tocHeadings.length > 0 && (
+        <aside class="docs-toc">
+          <nav aria-label="On this page">
+            <p class="toc-title">On this page</p>
+            <ul>
+              {tocHeadings.map((heading) => (
+                <li class={`toc-depth-${heading.depth}`}>
+                  <a href={`#${heading.slug}`}>{heading.text}</a>
+                </li>
+              ))}
+            </ul>
+          </nav>
+        </aside>
+      )
+    }
+  </div>
+
+  <SiteFooter />
+
+  <script>
+    const menuButton = document.querySelector<HTMLButtonElement>('.docs-menu-toggle');
+    const sidebar = document.getElementById('docs-sidebar');
+
+    menuButton?.addEventListener('click', () => {
+      const open = sidebar?.classList.toggle('is-open') ?? false;
+      menuButton.setAttribute('aria-expanded', String(open));
+    });
+
+    const tocLinks = Array.from(document.querySelectorAll<HTMLAnchorElement>('.docs-toc a[href^="#"]'));
+    if (tocLinks.length > 0 && 'IntersectionObserver' in window) {
+      const targets = tocLinks
+        .map((link) => {
+          const id = decodeURIComponent(link.hash.slice(1));
+          return document.getElementById(id);
+        })
+        .filter((el): el is HTMLElement => Boolean(el));
+
+      const setActive = (id: string) => {
+        tocLinks.forEach((link) => {
+          const active = link.hash === `#${id}`;
+          link.classList.toggle('is-active', active);
+          if (active) link.setAttribute('aria-current', 'location');
+          else link.removeAttribute('aria-current');
+        });
+      };
+
+      const observer = new IntersectionObserver(
+        (entries) => {
+          entries.forEach((entry) => {
+            if (entry.isIntersecting) setActive(entry.target.id);
+          });
+        },
+        { rootMargin: '-96px 0px -68% 0px', threshold: 0 },
+      );
+
+      targets.forEach((target) => observer.observe(target));
+    }
+  </script>
+</BaseLayout>

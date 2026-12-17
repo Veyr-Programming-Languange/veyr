@@ -1,0 +1,58 @@
+---
+import BaseLayout from '../layouts/BaseLayout.astro';
+import SiteHeader from '../components/SiteHeader.astro';
+import SiteFooter from '../components/SiteFooter.astro';
+---
+
+<BaseLayout title="Page not found :: VEYR" description="We could not find that page. Head back to the VEYR documentation to keep reading.">
+  <SiteHeader active="docs" />
+  <main class="not-found" id="main-content">
+    <div class="not-found-tile">
+      <p class="not-found-code">404</p>
+      <h1>We couldn’t find that page.</h1>
+      <p>The link may be out of date, or the page may have moved. Head back to the docs to keep reading.</p>
+      <a class="btn btn--accent" href="/docs/">
+        Go to documentation <i class="fa-solid fa-arrow-right icon" aria-hidden="true"></i>
+      </a>
+    </div>
+  </main>
+  <SiteFooter />
+  <style>
+    .not-found {
+      display: grid;
+      place-items: center;
+      min-height: 62vh;
+      padding: 48px var(--page-pad) 96px;
+    }
+
+    .not-found-tile {
+      width: min(760px, 100%);
+      padding: clamp(28px, 5vw, 56px);
+      background: var(--surface);
+    }
+
+    .not-found-code {
+      color: var(--accent-text);
+      font-family: var(--font-display);
+      font-size: clamp(5rem, 14vw, 11rem);
+      font-weight: 800;
+      letter-spacing: -0.03em;
+      line-height: 0.82;
+    }
+
+    .not-found h1 {
+      margin-top: 24px;
+      font-size: clamp(2rem, 4vw, 3.6rem);
+    }
+
+    .not-found p {
+      margin-top: 16px;
+      max-width: 46ch;
+      color: var(--ink-soft);
+    }
+
+    .not-found .btn {
+      margin-top: 28px;
+    }
+  </style>
+</BaseLayout>

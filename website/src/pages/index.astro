@@ -1,0 +1,51 @@
+---
+import BaseLayout from '../layouts/BaseLayout.astro';
+import SiteHeader from '../components/SiteHeader.astro';
+import SiteFooter from '../components/SiteFooter.astro';
+import '../styles/landing.css';
+import { repoUrl } from '../data/site';
+
+const heroSummary =
+  'A friendly language whose compiler, runtime, and CLI are written in VEYR.';
+---
+
+<BaseLayout
+  title="VEYR :: A friendly language that builds itself"
+  description="VEYR is a small, friendly programming language with clear syntax, helpful error messages, and one command to build and run your programs."
+  bodyClass="home"
+>
+  <SiteHeader />
+
+  <main id="main-content" class="home-shell">
+    <section class="home-hero" aria-labelledby="hero-title">
+      <div class="hero-masthead">
+        <h1 id="hero-title" class="hero-wordmark" aria-label="VEYR">
+          <span aria-hidden="true">V</span>
+          <span aria-hidden="true">E</span>
+          <span aria-hidden="true">Y</span>
+          <span aria-hidden="true">R</span>
+        </h1>
+      </div>
+
+      <div class="hero-copy">
+        <p class="hero-deck">
+          A small language that <span class="accent">builds itself</span>.
+        </p>
+
+        <div class="hero-actions">
+          <a class="btn btn--accent" href="/docs/getting-started/quick-start/">
+            Quick start <i class="fa-solid fa-arrow-right icon" aria-hidden="true"></i>
+          </a>
+          <a class="btn btn--ghost" href="/docs/">Documentation</a>
+          <a class="hero-source-link" href={repoUrl} target="_blank" rel="noreferrer">
+            <i class="fa-brands fa-github icon" aria-hidden="true"></i> Source on GitHub
+          </a>
+        </div>
+
+        <p class="hero-summary">{heroSummary}</p>
+      </div>
+    </section>
+  </main>
+
+  <SiteFooter />
+</BaseLayout>

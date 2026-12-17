@@ -1,0 +1,43 @@
+---
+import { repoUrl } from '../data/site';
+const year = new Intl.DateTimeFormat('en', { year: 'numeric' }).format(new Date());
+---
+
+<footer class="site-footer">
+  <div class="footer-board">
+    <div class="footer-brand">
+      <div class="footer-wordmark">VEYR</div>
+      <p>A friendly language whose compiler, runtime, and CLI are written in VEYR.</p>
+    </div>
+
+    <div class="footer-col">
+      <h2>Documentation</h2>
+      <a href="/docs/">Introduction</a>
+      <a href="/docs/getting-started/installation/">Installation</a>
+      <a href="/docs/language/basics/">Language basics</a>
+      <a href="/docs/architecture/self-hosting/">How VEYR builds itself</a>
+      <a href="/docs/reference/cli/">Commands</a>
+    </div>
+
+    <div class="footer-col">
+      <h2>Project</h2>
+      <a href={repoUrl} target="_blank" rel="noreferrer">
+        <i class="fa-brands fa-github icon" aria-hidden="true"></i> Source on GitHub
+      </a>
+      <a href={`${repoUrl}/blob/main/LICENSE`} target="_blank" rel="noreferrer">
+        <i class="fa-solid fa-scale-balanced icon" aria-hidden="true"></i> MIT license
+      </a>
+      <a href="/docs/reference/status/">
+        <i class="fa-solid fa-circle-info icon" aria-hidden="true"></i> What works today
+      </a>
+      <a href="/docs/getting-started/quick-start/">
+        <i class="fa-solid fa-terminal icon" aria-hidden="true"></i> Quick start
+      </a>
+    </div>
+
+    <div class="footer-meta">
+      <span>© {year} VEYR Programming Language contributors. MIT licensed.</span>
+      <span>Built with VEYR</span>
+    </div>
+  </div>
+</footer>
