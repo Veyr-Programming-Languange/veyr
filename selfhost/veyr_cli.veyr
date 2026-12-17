@@ -1,0 +1,713 @@
+// `veyr` command-line driver and build tool, written in VEYR.
+//
+// Front end (lexer, parser, checker, typed HIR), native x86_64 backend,
+// VEYR runtime and assembler/ELF writer are all VEYR code. This driver
+// wires them into one self-contained tool: build, run, check, version, help.
+
+import "./token.veyr";
+import "./lexer.veyr";
+import "./ast.veyr";
+import "./parser.veyr";
+import "./types.veyr";
+import "./hir.veyr";
+import "./sema.veyr";
+import "./modules.veyr";
+import "./diag.veyr";
+import "./asm.veyr";
+import "./assembler.veyr";
+
+struct CliArgs {
+    input: String,
+    has_input: Bool,
+    output: String,
+    has_output: Bool,
+    optimize: Bool,
+    help: Bool,
+    runtime: String,
+    has_runtime: Bool,
+    program_args: List<String>,
+    error: String,
+}
+
+struct CheckedProgram {
+    ok: Bool,
+    diagnostics: String,
+    hir: HirProgram,
+}
+
+struct LocatedError {
+    found: Bool,
+    head: String,
+    offset: Int,
+}
+
+// --- Small process and console helpers ------------------------------------
+
+fun cli_write_fd(fd: Int, text: String) {
+    if len(text) == 0 {
+        return;
+    }
+    let base = __veyr_addr_of(text);
+    let total = len(text);
+    var off = 0;
+    while off < total {
+        let n = __veyr_syscall6(1, fd, base + off, total - off, 0, 0, 0);
+        if n <= 0 {
+            return;
+        }
+        off = off + n;
+    }
+}
+
+fun cli_eprint(text: String) {
+    cli_write_fd(2, text);
+}
+
+fun cli_eprintln(text: String) {
+    cli_write_fd(2, text);
+    cli_write_fd(2, "\n");
+}
+
+fun cli_exit(code: Int) {
+    __veyr_syscall6(60, code, 0, 0, 0, 0, 0);
+}
+
+fun cli_file_exists(path: String) -> Bool {
+    let fd = __veyr_syscall6(2, __veyr_addr_of(path), 0, 0, 0, 0, 0);
+    if fd < 0 {
+        return false;
+    }
+    __veyr_syscall6(3, fd, 0, 0, 0, 0, 0);
+    true
+}
+
+fun cli_usage() -> String {
+    "veyr - VEYR programming language compiler\n\n"
+        + "USAGE:\n"
+        + "    veyr <command> [options]\n\n"
+        + "COMMANDS:\n"
+        + "    build <file.veyr> [-o <output>] [--release]   Compile to a native executable\n"
+        + "    run <file.veyr> [--release] [-- args...]      Compile and run\n"
+        + "    check <file.veyr>                             Type-check without codegen\n"
+        + "    version                                       Print compiler version\n"
+        + "    help                                          Show this help\n\n"
+        + "OPTIONS:\n"
+        + "    -o, --output <path>   Output executable path for `build` (default: source file stem)\n"
+        + "    -O, --release         Enable optimizing code generation\n"
+        + "    --runtime <path>      Use a specific VEYR runtime source file\n"
+        + "    -h, --help            Show help\n"
+}
+
+// --- Argument parsing ------------------------------------------------------
+
+fun cli_parse_args(
+    items: List<String>,
+    allow_output: Bool,
+    allow_program_args: Bool,
+    allow_runtime: Bool,
+) -> CliArgs {
+    let parsed = CliArgs {
+        input: "",
+        has_input: false,
+        output: "",
+        has_output: false,
+        optimize: false,
+        help: false,
+        runtime: "",
+        has_runtime: false,
+        program_args: list(),
+        error: "",
+    };
+    var result = parsed;
+    var i = 0;
+    while i < len(items) {
+        let item = list_get(items, i);
+        if item == "--" and allow_program_args {
+            var rest = i + 1;
+            while rest < len(items) {
+                push(result.program_args, list_get(items, rest));
+                rest = rest + 1;
+            }
+            return result;
+        }
+        if item == "-h" or item == "--help" {
+            result.help = true;
+        } else if item == "-O" or item == "--release" {
+            result.optimize = true;
+        } else if item == "-o" or item == "--output" {
+            if not allow_output {
+                result.error = "option `" + item + "` is not valid for this command";
+                return result;
+            }
+            i = i + 1;
+            if i >= len(items) {
+                result.error = "option `" + item + "` requires a path argument";
+                return result;
+            }
+            if result.has_output {
+                result.error = "output path was specified more than once";
+                return result;
+            }
+            result.output = list_get(items, i);
+            result.has_output = true;
+        } else if item == "--runtime" {
+            if not allow_runtime {
+                result.error = "option `--runtime` is not valid for this command";
+                return result;
+            }
+            i = i + 1;
+            if i >= len(items) {
+                result.error = "option `--runtime` requires a path argument";
+                return result;
+            }
+            if result.has_runtime {
+                result.error = "runtime path was specified more than once";
+                return result;
+            }
+            result.runtime = list_get(items, i);
+            result.has_runtime = true;
+        } else if len(item) > 0 and byte_at(item, 0) == 45 and item != "-" {
+            result.error = "unknown option `" + item + "`";
+            return result;
+        } else {
+            if result.has_input {
+                result.error = "unexpected extra input file `" + item + "`";
+                return result;
+            }
+            result.input = item;
+            result.has_input = true;
+        }
+        i = i + 1;
+    }
+    if not result.has_input and not result.help {
+        result.error = "missing input `.veyr` file";
+    }
+    result
+}
+
+// --- Runtime source discovery ---------------------------------------------
+
+fun cli_dir_of(path: String) -> String {
+    var i = len(path) - 1;
+    while i >= 0 {
+        if byte_at(path, i) == 47 {
+            if i == 0 {
+                return "/";
+            }
+            return slice(path, 0, i);
+        }
+        i = i - 1;
+    }
+    "."
+}
+
+fun cli_file_stem(path: String) -> String {
+    var start = 0;
+    var i = 0;
+    while i < len(path) {
+        if byte_at(path, i) == 47 {
+            start = i + 1;
+        }
+        i = i + 1;
+    }
+    var dot = -1;
+    i = start;
+    while i < len(path) {
+        if byte_at(path, i) == 46 {
+            dot = i;
+        }
+        i = i + 1;
+    }
+    if dot > start {
+        return slice(path, start, dot);
+    }
+    let stem = slice(path, start, len(path));
+    if len(stem) == 0 {
+        return "out";
+    }
+    stem
+}
+
+fun cli_cstr_to_string(ptr: Int) -> String {
+    var out = "";
+    var i = 0;
+    while true {
+        let b = __veyr_load8(ptr + i);
+        if b == 0 {
+            break;
+        }
+        out = out + byte_to_string(b);
+        i = i + 1;
+    }
+    out
+}
+
+fun cli_program_path() -> String {
+    let argv = __veyr_boot_argv();
+    if argv == 0 {
+        return "";
+    }
+    let ptr = __veyr_load64(argv);
+    if ptr == 0 {
+        return "";
+    }
+    cli_cstr_to_string(ptr)
+}
+
+fun cli_try_candidate(path: String) -> String {
+    if len(path) > 0 and cli_file_exists(path) {
+        return path;
+    }
+    ""
+}
+
+fun cli_find_runtime(parsed: CliArgs) -> String {
+    if parsed.has_runtime {
+        if cli_file_exists(parsed.runtime) {
+            return parsed.runtime;
+        }
+        return "";
+    }
+    let exe = cli_program_path();
+    var dir = ".";
+    if len(exe) > 0 {
+        dir = cli_dir_of(exe);
+    }
+    var found = "";
+    if dir != "." {
+        found = cli_try_candidate(dir + "/runtime.veyr");
+        if len(found) > 0 { return found; }
+        found = cli_try_candidate(dir + "/../lib/veyr/runtime.veyr");
+        if len(found) > 0 { return found; }
+        found = cli_try_candidate(dir + "/../share/veyr/runtime.veyr");
+        if len(found) > 0 { return found; }
+        found = cli_try_candidate(dir + "/../selfhost/runtime.veyr");
+        if len(found) > 0 { return found; }
+    }
+    found = cli_try_candidate("selfhost/runtime.veyr");
+    if len(found) > 0 { return found; }
+    found = cli_try_candidate("runtime.veyr");
+    if len(found) > 0 { return found; }
+    found = cli_try_candidate("/usr/local/lib/veyr/runtime.veyr");
+    if len(found) > 0 { return found; }
+    found = cli_try_candidate("/usr/local/share/veyr/runtime.veyr");
+    if len(found) > 0 { return found; }
+    found = cli_try_candidate("/usr/lib/veyr/runtime.veyr");
+    if len(found) > 0 { return found; }
+    ""
+}
+
+// --- Modules and diagnostics ----------------------------------------------
+
+fun cli_with_prelude(modules: ModuleSet, runtime_path: String, runtime_source: String) -> ModuleSet {
+    let paths: List<String> = list();
+    let sources: List<String> = list();
+    let bases: List<Int> = list();
+    push(paths, runtime_path);
+    push(sources, runtime_source);
+    push(bases, 0);
+    let shift = len(runtime_source) + 1;
+    var i = 0;
+    while i < len(modules.sources) {
+        push(paths, list_get(modules.paths, i));
+        push(sources, list_get(modules.sources, i));
+        push(bases, list_get(modules.bases, i) + shift);
+        i = i + 1;
+    }
+    ModuleSet {
+        source: runtime_source + "\n" + modules.source,
+        paths: paths,
+        sources: sources,
+        bases: bases,
+        errors: modules.errors,
+    }
+}
+
+fun cli_file_for_offset(modules: ModuleSet, offset: Int) -> Int {
+    var found = 0;
+    var i = 0;
+    while i < len(modules.bases) {
+        if list_get(modules.bases, i) <= offset {
+            found = i;
+        }
+        i = i + 1;
+    }
+    found
+}
+
+fun cli_split_offset(message: String) -> LocatedError {
+    let marker = " at byte ";
+    let marker_len = len(marker);
+    var found = -1;
+    var i = 0;
+    while i + marker_len <= len(message) {
+        if slice(message, i, i + marker_len) == marker {
+            found = i;
+        }
+        i = i + 1;
+    }
+    if found < 0 {
+        return LocatedError { found: false, head: message, offset: 0 };
+    }
+    let digits = slice(message, found + marker_len, len(message));
+    if len(digits) == 0 {
+        return LocatedError { found: false, head: message, offset: 0 };
+    }
+    var offset = 0;
+    var d = 0;
+    while d < len(digits) {
+        let b = byte_at(digits, d);
+        if b < 48 or b > 57 {
+            return LocatedError { found: false, head: message, offset: 0 };
+        }
+        offset = offset * 10 + (b - 48);
+        d = d + 1;
+    }
+    LocatedError {
+        found: true,
+        head: slice(message, 0, found),
+        offset: offset,
+    }
+}
+
+fun cli_render_error(modules: ModuleSet, message: String) -> String {
+    let info = cli_split_offset(message);
+    if not info.found {
+        return "error: " + message + "\n";
+    }
+    let file_index = cli_file_for_offset(modules, info.offset);
+    let base = list_get(modules.bases, file_index);
+    let path = list_get(modules.paths, file_index);
+    let source = list_get(modules.sources, file_index);
+    var local = info.offset - base;
+    if local < 0 {
+        local = 0;
+    }
+    if local > len(source) {
+        local = len(source);
+    }
+    var finish = local + 1;
+    if finish > len(source) {
+        finish = local;
+    }
+    render_diagnostic(path, source, info.head, local, finish)
+}
+
+fun cli_empty_hir() -> HirProgram {
+    let unit = HirExpr {
+        kind: HirExprKind::HUnit,
+        ty: Type::UnitType,
+        at: 0,
+    };
+    let params: List<Int> = list();
+    let locals: List<HirLocalInfo> = list();
+    let local_groups: List<HirGroupInfo> = list();
+    let init = HirFunction {
+        name: "",
+        params: params,
+        ret: Type::UnitType,
+        locals: locals,
+        local_groups: local_groups,
+        body: unit,
+        at: 0,
+    };
+    let structs: List<HirStructInfo> = list();
+    let enums: List<HirEnumInfo> = list();
+    let groups: List<HirGroupInfo> = list();
+    let functions: List<HirFunction> = list();
+    HirProgram {
+        structs: structs,
+        enums: enums,
+        groups: groups,
+        functions: functions,
+        init: init,
+        main: -1,
+    }
+}
+
+fun cli_check_modules(modules: ModuleSet) -> CheckedProgram {
+    let empty = cli_empty_hir();
+    var diagnostics = "";
+    var had_errors = false;
+
+    var m = 0;
+    while m < len(modules.errors) {
+        diagnostics = diagnostics + "error: " + list_get(modules.errors, m) + "\n";
+        had_errors = true;
+        m = m + 1;
+    }
+    if had_errors {
+        return CheckedProgram { ok: false, diagnostics: diagnostics, hir: empty };
+    }
+
+    let lexed = lex(modules.source);
+    var e = 0;
+    while e < len(lexed.errors) {
+        diagnostics = diagnostics + cli_render_error(modules, list_get(lexed.errors, e));
+        had_errors = true;
+        e = e + 1;
+    }
+
+    let parsed = parse_program(lexed.tokens);
+    var p = 0;
+    while p < len(parsed.errors) {
+        diagnostics = diagnostics + cli_render_error(modules, list_get(parsed.errors, p));
+        had_errors = true;
+        p = p + 1;
+    }
+    if had_errors {
+        return CheckedProgram { ok: false, diagnostics: diagnostics, hir: empty };
+    }
+
+    let checked = check_and_lower(parsed.program);
+    var c = 0;
+    while c < len(checked.errors) {
+        diagnostics = diagnostics + cli_render_error(modules, list_get(checked.errors, c));
+        had_errors = true;
+        c = c + 1;
+    }
+    if had_errors {
+        return CheckedProgram { ok: false, diagnostics: diagnostics, hir: empty };
+    }
+    if checked.hir.main < 0 {
+        diagnostics = diagnostics
+            + "error: missing `main` function; a VEYR program needs `fun main() { ... }`\n";
+        return CheckedProgram { ok: false, diagnostics: diagnostics, hir: empty };
+    }
+    CheckedProgram { ok: true, diagnostics: "", hir: checked.hir }
+}
+
+fun cli_missing_import(path: String, seen: List<String>) -> String {
+    let normalized = normalize_path(path);
+    if contains_text(seen, normalized) {
+        return "";
+    }
+    if not cli_file_exists(normalized) {
+        return normalized;
+    }
+    push(seen, normalized);
+    let source = read_file(normalized);
+    let lexed = lex(source);
+    let imports = collect_imports(lexed.tokens);
+    let dir = dir_of(normalized);
+    var i = 0;
+    while i < len(imports) {
+        let child = join_path(dir, list_get(imports, i));
+        let missing = cli_missing_import(child, seen);
+        if len(missing) > 0 {
+            return missing;
+        }
+        i = i + 1;
+    }
+    ""
+}
+
+fun cli_prepare(entry: String, runtime_path: String) -> CheckedProgram {
+    if not cli_file_exists(entry) {
+        let empty = cli_empty_hir();
+        return CheckedProgram {
+            ok: false,
+            diagnostics: "error: failed to read `" + entry + "`: No such file or directory\n",
+            hir: empty,
+        };
+    }
+    var seen: List<String> = list();
+    let missing = cli_missing_import(entry, seen);
+    if len(missing) > 0 {
+        let empty = cli_empty_hir();
+        return CheckedProgram {
+            ok: false,
+            diagnostics: "error: failed to read `" + missing + "`: No such file or directory\n",
+            hir: empty,
+        };
+    }
+    let runtime_source = read_file(runtime_path);
+    let modules = cli_with_prelude(resolve_modules(entry), runtime_path, runtime_source);
+    cli_check_modules(modules)
+}
+
+// --- Commands --------------------------------------------------------------
+
+fun cli_parse_or_exit(
+    items: List<String>,
+    allow_output: Bool,
+    allow_program_args: Bool,
+    allow_runtime: Bool,
+) -> CliArgs {
+    let parsed = cli_parse_args(items, allow_output, allow_program_args, allow_runtime);
+    if len(parsed.error) > 0 {
+        cli_eprintln("error: " + parsed.error);
+        cli_exit(2);
+    }
+    if parsed.help {
+        print(cli_usage());
+        cli_exit(0);
+    }
+    parsed
+}
+
+fun cli_cmd_check(items: List<String>) {
+    let parsed = cli_parse_or_exit(items, false, false, false);
+    if not cli_file_exists(parsed.input) {
+        cli_eprintln("error: failed to read `" + parsed.input + "`: No such file or directory");
+        cli_exit(1);
+    }
+    var seen: List<String> = list();
+    let missing = cli_missing_import(parsed.input, seen);
+    if len(missing) > 0 {
+        cli_eprintln("error: failed to read `" + missing + "`: No such file or directory");
+        cli_exit(1);
+    }
+    let modules = resolve_modules(parsed.input);
+    let checked = cli_check_modules(modules);
+    if not checked.ok {
+        cli_eprint(checked.diagnostics);
+        cli_exit(1);
+    }
+    cli_exit(0);
+}
+
+fun cli_compile_to_asm(parsed: CliArgs, runtime_path: String) -> CheckedProgram {
+    let checked = cli_prepare(parsed.input, runtime_path);
+    if checked.ok {
+        return checked;
+    }
+    // Build/run need assembly text; checked result carries HIR. This helper is
+    // only used to surface diagnostics before calling compilation directly.
+    checked
+}
+
+fun cli_cmd_build(items: List<String>) {
+    let parsed = cli_parse_or_exit(items, true, false, true);
+    let runtime_path = cli_find_runtime(parsed);
+    if len(runtime_path) == 0 {
+        if parsed.has_runtime {
+            cli_eprintln("error: failed to read runtime source `" + parsed.runtime + "`");
+        } else {
+            cli_eprintln("error: could not find `runtime.veyr`; pass `--runtime <path>`");
+        }
+        cli_exit(1);
+    }
+    let checked = cli_prepare(parsed.input, runtime_path);
+    if not checked.ok {
+        cli_eprint(checked.diagnostics);
+        cli_exit(1);
+    }
+    var output = parsed.output;
+    if not parsed.has_output {
+        output = cli_file_stem(parsed.input);
+    }
+    let asm_text = emit_program(checked.hir);
+    if not assemble_to_file(asm_text, output) {
+        cli_eprintln("error: failed to write output executable `" + output + "`");
+        cli_exit(1);
+    }
+    cli_exit(0);
+}
+
+fun cli_cmd_run(items: List<String>) {
+    let parsed = cli_parse_or_exit(items, false, true, true);
+    let runtime_path = cli_find_runtime(parsed);
+    if len(runtime_path) == 0 {
+        if parsed.has_runtime {
+            cli_eprintln("error: failed to read runtime source `" + parsed.runtime + "`");
+        } else {
+            cli_eprintln("error: could not find `runtime.veyr`; pass `--runtime <path>`");
+        }
+        cli_exit(1);
+    }
+    let checked = cli_prepare(parsed.input, runtime_path);
+    if not checked.ok {
+        cli_eprint(checked.diagnostics);
+        cli_exit(1);
+    }
+    let pid = __veyr_syscall6(39, 0, 0, 0, 0, 0, 0);
+    let exe_path = "/tmp/veyr-run-" + to_string(pid);
+    let asm_text = emit_program(checked.hir);
+    if not assemble_to_file(asm_text, exe_path) {
+        cli_eprintln("error: failed to write temporary executable `" + exe_path + "`");
+        cli_exit(1);
+    }
+
+    let child = __veyr_syscall6(57, 0, 0, 0, 0, 0, 0);
+    if child < 0 {
+        __veyr_syscall6(87, __veyr_addr_of(exe_path), 0, 0, 0, 0, 0);
+        cli_eprintln("error: failed to fork program process");
+        cli_exit(1);
+    }
+    if child == 0 {
+        let argv_mem = __veyr_syscall6(9, 0, 4096, 3, 34, -1, 0);
+        if argv_mem <= 0 {
+            cli_exit(127);
+        }
+        __veyr_store64(argv_mem, __veyr_addr_of(exe_path));
+        var a = 0;
+        while a < len(parsed.program_args) {
+            let value = list_get(parsed.program_args, a);
+            __veyr_store64(argv_mem + (a + 1) * 8, __veyr_addr_of(value));
+            a = a + 1;
+        }
+        __veyr_store64(argv_mem + (len(parsed.program_args) + 1) * 8, 0);
+        __veyr_syscall6(59, __veyr_addr_of(exe_path), argv_mem, __veyr_boot_envp(), 0, 0, 0);
+        cli_exit(127);
+    }
+
+    let status_mem = __veyr_syscall6(9, 0, 4096, 3, 34, -1, 0);
+    if status_mem <= 0 {
+        __veyr_syscall6(87, __veyr_addr_of(exe_path), 0, 0, 0, 0, 0);
+        cli_eprintln("error: failed to allocate wait status");
+        cli_exit(1);
+    }
+    __veyr_store64(status_mem, 0);
+    let waited = __veyr_syscall6(61, child, status_mem, 0, 0, 0, 0);
+    let status = __veyr_load64(status_mem);
+    __veyr_syscall6(87, __veyr_addr_of(exe_path), 0, 0, 0, 0, 0);
+    if waited < 0 {
+        cli_eprintln("error: failed to wait for program process");
+        cli_exit(1);
+    }
+    var code = 1;
+    if status % 256 == 0 {
+        code = (status / 256) % 256;
+    }
+    cli_exit(code);
+}
+
+// --- Entry point -----------------------------------------------------------
+
+fun main() {
+    if arg_count() == 0 {
+        cli_eprintln("error: no command given");
+        cli_eprint("");
+        print(cli_usage());
+        cli_exit(2);
+    }
+    let command = arg(0);
+    let rest: List<String> = list();
+    var i = 1;
+    while i < arg_count() {
+        push(rest, arg(i));
+        i = i + 1;
+    }
+    if command == "help" or command == "-h" or command == "--help" {
+        print(cli_usage());
+        cli_exit(0);
+    }
+    if command == "version" or command == "-V" or command == "--version" {
+        println("veyr 0.1.0");
+        cli_exit(0);
+    }
+    if command == "check" {
+        cli_cmd_check(rest);
+    }
+    if command == "build" {
+        cli_cmd_build(rest);
+    }
+    if command == "run" {
+        cli_cmd_run(rest);
+    }
+    cli_eprintln("error: unknown command `" + command + "`");
+    cli_eprint("");
+    print(cli_usage());
+    cli_exit(2);
+}
