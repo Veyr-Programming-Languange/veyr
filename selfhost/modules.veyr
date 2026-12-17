@@ -1,0 +1,194 @@
+// Manifestless module resolution, written in VEYR.
+//
+// A project is an entry file plus the files it imports with
+// `import "relative/path.veyr";`. This loader walks imports depth-first,
+// places dependencies before their importers, loads each file once, and
+// reports import cycles. Paths are normalized textually (no filesystem
+// canonicalization in the bootstrap), so `./a.veyr` and `a.veyr` are treated
+// as the same file only when spelled identically.
+
+import "./token.veyr";
+import "./lexer.veyr";
+
+struct ModuleSet {
+    // Combined source text of every module, dependencies first, with a
+    // newline after each file (matching the Stage0 loader).
+    source: String,
+    // Loaded paths, sources, and starting byte offsets in the same order.
+    paths: List<String>,
+    sources: List<String>,
+    bases: List<Int>,
+    errors: List<String>,
+}
+
+group modstate {
+    var loaded: List<String> = list();
+    var stack: List<String> = list();
+    var sources: List<String> = list();
+    var paths: List<String> = list();
+    var errors: List<String> = list();
+}
+
+fun contains_text(items: List<String>, value: String) -> Bool {
+    var i = 0;
+    while i < len(items) {
+        if list_get(items, i) == value {
+            return true;
+        }
+        i = i + 1;
+    }
+    false
+}
+
+// Collapse duplicate separators, `.` and `..` segments so one file has one
+// spelling. This is textual normalization, not filesystem canonicalization.
+fun normalize_path(path: String) -> String {
+    let absolute = len(path) > 0 and byte_at(path, 0) == 47;
+    let parts: List<String> = list();
+    var start = 0;
+    var i = 0;
+    while i <= len(path) {
+        if i == len(path) or byte_at(path, i) == 47 {
+            if i > start {
+                let part = slice(path, start, i);
+                if part == ".." {
+                    if len(parts) > 0 and list_get(parts, len(parts) - 1) != ".." {
+                        let _popped = list_pop(parts);
+                    } else if not absolute {
+                        push(parts, part);
+                    }
+                } else if part != "." {
+                    push(parts, part);
+                }
+            }
+            start = i + 1;
+        }
+        i = i + 1;
+    }
+    var out = "";
+    if absolute {
+        out = "/";
+    }
+    var j = 0;
+    while j < len(parts) {
+        if j > 0 {
+            out = out + "/";
+        }
+        out = out + list_get(parts, j);
+        j = j + 1;
+    }
+    if len(out) == 0 {
+        return ".";
+    }
+    out
+}
+
+fun dir_of(path: String) -> String {
+    var i = len(path) - 1;
+    while i >= 0 {
+        if byte_at(path, i) == 47 {
+            return slice(path, 0, i);
+        }
+        i = i - 1;
+    }
+    "."
+}
+
+fun join_path(dir: String, path: String) -> String {
+    if len(path) > 0 and byte_at(path, 0) == 47 {
+        return path;
+    }
+    if dir == "." {
+        return path;
+    }
+    dir + "/" + path
+}
+
+fun collect_imports(tokens: List<Token>) -> List<String> {
+    let imports: List<String> = list();
+    var i = 0;
+    while i < len(tokens) {
+        let kind = list_get(tokens, i).kind;
+        if keyword_of(kind) == "import" and i + 2 < len(tokens) {
+            let path = string_of(list_get(tokens, i + 1).kind);
+            let semi = punct_of(list_get(tokens, i + 2).kind);
+            if len(path) > 0 and semi == ";" {
+                push(imports, path);
+                i = i + 3;
+                continue;
+            }
+        }
+        i = i + 1;
+    }
+    imports
+}
+
+fun import_chain(target: String) -> String {
+    var chain = "";
+    var i = 0;
+    while i < len(@modstate::stack) {
+        if i > 0 {
+            chain = chain + " -> ";
+        }
+        chain = chain + list_get(@modstate::stack, i);
+        i = i + 1;
+    }
+    chain + " -> " + target
+}
+
+fun load_module(raw: String) {
+    let path = normalize_path(raw);
+    if contains_text(@modstate::loaded, path) {
+        return;
+    }
+    if contains_text(@modstate::stack, path) {
+        push(@modstate::errors, "import cycle: " + import_chain(path));
+        return;
+    }
+    push(@modstate::stack, path);
+    let source = read_file(path);
+    let lexed = lex(source);
+    var e = 0;
+    while e < len(lexed.errors) {
+        push(@modstate::errors, path + ": " + list_get(lexed.errors, e));
+        e = e + 1;
+    }
+    let imports = collect_imports(lexed.tokens);
+    let dir = dir_of(path);
+    var i = 0;
+    while i < len(imports) {
+        load_module(join_path(dir, list_get(imports, i)));
+        i = i + 1;
+    }
+    let _popped = list_pop(@modstate::stack);
+    push(@modstate::sources, source);
+    push(@modstate::paths, path);
+    push(@modstate::loaded, path);
+}
+
+fun resolve_modules(entry: String) -> ModuleSet {
+    @modstate::loaded = list();
+    @modstate::stack = list();
+    @modstate::sources = list();
+    @modstate::paths = list();
+    @modstate::errors = list();
+    load_module(entry);
+    let combined: List<String> = list();
+    let bases: List<Int> = list();
+    var offset = 0;
+    var i = 0;
+    while i < len(@modstate::sources) {
+        push(combined, list_get(@modstate::sources, i));
+        push(combined, "\n");
+        push(bases, offset);
+        offset = offset + len(list_get(@modstate::sources, i)) + 1;
+        i = i + 1;
+    }
+    ModuleSet {
+        source: join(combined),
+        paths: @modstate::paths,
+        sources: @modstate::sources,
+        bases: bases,
+        errors: @modstate::errors,
+    }
+}
