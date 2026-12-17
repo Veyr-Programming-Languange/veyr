@@ -1,0 +1,18 @@
+// VEYR's traditional first program.
+
+fun factorial(n: Int) -> Int {
+    if n <= 1 {
+        1
+    } else {
+        n * factorial(n - 1)
+    }
+}
+
+fun greet(name: String) -> String {
+    "Hello, " + name + "!"
+}
+
+fun main() {
+    println(greet("VEYR"));
+    println("5! = " + to_string(factorial(5)));
+}
