@@ -169,24 +169,6 @@
   gap: clamp(20px, 2.5vw, 32px);
 }
 
-.home-section-copy {
-  max-width: 78ch;
-  display: flex;
-  flex-direction: column;
-  gap: 14px;
-}
-
-.home-section-copy h2 {
-  font-size: var(--step-subhead);
-}
-
-.home-section-copy p {
-  color: var(--ink-soft);
-  font-size: var(--step-lead);
-  line-height: 1.55;
-}
-
-.home-section-copy a,
 .home-feature a {
   color: var(--accent-text);
   font-weight: 600;
@@ -196,7 +178,6 @@
   transition: color 150ms ease, text-decoration-color 150ms ease;
 }
 
-.home-section-copy a:hover,
 .home-feature a:hover {
   color: var(--ink);
   text-decoration-color: var(--ink);
