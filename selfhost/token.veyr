@@ -1,0 +1,143 @@
+// Token representation shared by the VEYR-written compiler front end.
+
+enum TokenKind {
+    IntTok(Int),
+    Underscore,
+    FloatTok(Float),
+    StringTok(String),
+    IdentTok(String),
+    KeywordTok(String),
+    PunctTok(String),
+    EofTok,
+}
+
+struct Token {
+    kind: TokenKind,
+    start: Int,
+    end: Int,
+}
+
+// Escapes control characters so one token always prints on one line.
+fun escape_text(text: String) -> String {
+    var out = "";
+    var i = 0;
+    while i < len(text) {
+        let b = byte_at(text, i);
+        if b == 10 {
+            out = out + "\\n";
+        } else if b == 13 {
+            out = out + "\\r";
+        } else if b == 9 {
+            out = out + "\\t";
+        } else if b == 92 {
+            out = out + "\\\\";
+        } else if b == 34 {
+            out = out + "\\\"";
+        } else {
+            out = out + byte_to_string(b);
+        }
+        i = i + 1;
+    }
+    out
+}
+
+// Human-readable token line used by the `veyr-lex` driver and tests.
+fun describe_token(token: Token) -> String {
+    let kind = match token.kind {
+        TokenKind::IntTok(n) => "int " + to_string(n),
+        TokenKind::Underscore => "underscore",
+        TokenKind::FloatTok(f) => "float " + to_string(f),
+        TokenKind::StringTok(s) => "string \"" + escape_text(s) + "\"",
+        TokenKind::IdentTok(s) => "ident " + s,
+        TokenKind::KeywordTok(s) => "kw " + s,
+        TokenKind::PunctTok(s) => "punct " + s,
+        TokenKind::EofTok => "eof",
+    };
+    to_string(token.start) + ".." + to_string(token.end) + " " + kind
+}
+
+// Payload accessors: return the payload, or a neutral value for other kinds.
+
+fun keyword_of(kind: TokenKind) -> String {
+    match kind {
+        TokenKind::KeywordTok(s) => s,
+        _ => "",
+    }
+}
+
+fun punct_of(kind: TokenKind) -> String {
+    match kind {
+        TokenKind::PunctTok(s) => s,
+        _ => "",
+    }
+}
+
+fun ident_of(kind: TokenKind) -> String {
+    match kind {
+        TokenKind::IdentTok(s) => s,
+        _ => "",
+    }
+}
+
+fun int_of(kind: TokenKind) -> Int {
+    match kind {
+        TokenKind::IntTok(n) => n,
+        _ => 0,
+    }
+}
+
+fun float_of(kind: TokenKind) -> Float {
+    match kind {
+        TokenKind::FloatTok(f) => f,
+        _ => 0.0,
+    }
+}
+
+fun string_of(kind: TokenKind) -> String {
+    match kind {
+        TokenKind::StringTok(s) => s,
+        _ => "",
+    }
+}
+
+fun is_int_kind(kind: TokenKind) -> Bool {
+    match kind {
+        TokenKind::IntTok(_) => true,
+        _ => false,
+    }
+}
+
+fun is_float_kind(kind: TokenKind) -> Bool {
+    match kind {
+        TokenKind::FloatTok(_) => true,
+        _ => false,
+    }
+}
+
+fun is_string_kind(kind: TokenKind) -> Bool {
+    match kind {
+        TokenKind::StringTok(_) => true,
+        _ => false,
+    }
+}
+
+fun is_ident_kind(kind: TokenKind) -> Bool {
+    match kind {
+        TokenKind::IdentTok(_) => true,
+        _ => false,
+    }
+}
+
+fun is_underscore_kind(kind: TokenKind) -> Bool {
+    match kind {
+        TokenKind::Underscore => true,
+        _ => false,
+    }
+}
+
+fun is_eof_kind(kind: TokenKind) -> Bool {
+    match kind {
+        TokenKind::EofTok => true,
+        _ => false,
+    }
+}
