@@ -99,6 +99,22 @@ veyr help
 The Stage0 `veyrc` development compiler exposes the same commands except it
 has no `--runtime` option and links via Cranelift/C and `cc`.
 
+## VS Code extension
+
+`editors/vscode/` contains the VEYR extension for Visual Studio Code: syntax
+highlighting, snippets, a `.veyr` file icon, `veyr check` diagnostics, and
+Check/Run/Build commands. It finds `veyr` on `PATH`, in `~/.local/bin`, in the
+workspace's `dist/bin`, or through the `veyr.executablePath` setting.
+
+Package and install it from a checkout:
+
+```sh
+cd editors/vscode
+npm test
+npx @vscode/vsce package
+code --install-extension veyr-0.1.0.vsix
+```
+
 ## Language tour
 
 ```veyr

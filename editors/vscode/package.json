@@ -1,0 +1,125 @@
+{
+  "name": "veyr",
+  "displayName": "VEYR",
+  "description": "Syntax highlighting, snippets, diagnostics, and compiler commands for the VEYR programming language.",
+  "version": "0.1.0",
+  "publisher": "veyr-lang",
+  "license": "MIT",
+  "icon": "icon.png",
+  "galleryBanner": {
+    "color": "#0e0a0a",
+    "theme": "dark"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/Veyr-Programming-Languange/veyr.git",
+    "directory": "editors/vscode"
+  },
+  "homepage": "https://github.com/Veyr-Programming-Languange/veyr",
+  "bugs": {
+    "url": "https://github.com/Veyr-Programming-Languange/veyr/issues"
+  },
+  "engines": {
+    "vscode": "^1.85.0"
+  },
+  "categories": [
+    "Programming Languages"
+  ],
+  "keywords": [
+    "veyr",
+    "language",
+    "compiler"
+  ],
+  "main": "./extension.js",
+  "scripts": {
+    "test": "node --test test/test.js"
+  },
+  "activationEvents": [
+    "onLanguage:veyr",
+    "onCommand:veyr.check",
+    "onCommand:veyr.run",
+    "onCommand:veyr.build"
+  ],
+  "contributes": {
+    "languages": [
+      {
+        "id": "veyr",
+        "aliases": [
+          "VEYR",
+          "veyr"
+        ],
+        "extensions": [
+          ".veyr"
+        ],
+        "configuration": "./language-configuration.json",
+        "icon": {
+          "light": "./icons/veyr-light.svg",
+          "dark": "./icons/veyr-dark.svg"
+        }
+      }
+    ],
+    "grammars": [
+      {
+        "language": "veyr",
+        "scopeName": "source.veyr",
+        "path": "./syntaxes/veyr.tmLanguage.json"
+      }
+    ],
+    "snippets": [
+      {
+        "language": "veyr",
+        "path": "./snippets/veyr.json"
+      }
+    ],
+    "commands": [
+      {
+        "command": "veyr.check",
+        "title": "Check File",
+        "category": "VEYR"
+      },
+      {
+        "command": "veyr.run",
+        "title": "Run File",
+        "category": "VEYR"
+      },
+      {
+        "command": "veyr.build",
+        "title": "Build File",
+        "category": "VEYR"
+      }
+    ],
+    "menus": {
+      "commandPalette": [
+        {
+          "command": "veyr.check",
+          "when": "editorLangId == veyr"
+        },
+        {
+          "command": "veyr.run",
+          "when": "editorLangId == veyr"
+        },
+        {
+          "command": "veyr.build",
+          "when": "editorLangId == veyr"
+        }
+      ]
+    },
+    "configuration": {
+      "title": "VEYR",
+      "properties": {
+        "veyr.executablePath": {
+          "type": "string",
+          "default": "",
+          "scope": "resource",
+          "markdownDescription": "Path to the `veyr` executable. Leave empty to check `dist/bin/veyr` in the workspace, `~/.local/bin/veyr`, and then `veyr` on `PATH`."
+        },
+        "veyr.checkOnSave": {
+          "type": "boolean",
+          "default": true,
+          "scope": "resource",
+          "description": "Run `veyr check` and update the Problems panel when a VEYR file is saved."
+        }
+      }
+    }
+  }
+}

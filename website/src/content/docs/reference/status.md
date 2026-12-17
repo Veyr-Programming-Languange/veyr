@@ -42,6 +42,8 @@ below. It does not yet include every feature planned for the next version.
 - A VEYR-written compiler, x86_64 code generator, program assembler, runtime,
   and command-line tool (`build`, `run`, `check`, `version`, `help`,
   `--runtime`, `-o`, `--release`).
+- A VS Code extension (`editors/vscode/`) with syntax highlighting, snippets,
+  `.veyr` file icons, `veyr check` diagnostics, and Check/Run/Build commands.
 - Safe builds and error messages with file, line, column, source line, and an
   arrow.
 - Building the compiler twice produces the same file, and 39 unit tests plus
@@ -58,7 +60,7 @@ below. It does not yet include every feature planned for the next version.
 - Or-patterns, rest patterns (`..`) in patterns, and range patterns.
 - Iterator helpers such as `map` / `filter`, list slicing, and list patterns.
 - Design plan items that are not in yet: compiler directives (`#`),
-  concurrency and threading, a profiler, formatter tools, editor support
+  concurrency and threading, a profiler, formatter tools, a language server
   (LSP), and package tools. The old `@` and `::` spellings are no longer part
   of VEYR; both produce migration hints to use `.`.
 
