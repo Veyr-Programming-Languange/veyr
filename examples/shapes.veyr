@@ -1,0 +1,48 @@
+// Structs, enums, pattern matching, and floats.
+
+struct Point {
+    x: Float,
+    y: Float,
+}
+
+enum Shape {
+    Circle(Point, Float),
+    Rect(Point, Float, Float),
+    Empty,
+}
+
+fun area(shape: Shape) -> Float {
+    match shape {
+        Shape::Circle(_, radius) => 3.14159 * radius * radius,
+        Shape::Rect(_, width, height) => width * height,
+        Shape::Empty => 0.0,
+    }
+}
+
+fun describe(shape: Shape) -> String {
+    match shape {
+        Shape::Circle(Point { x, y }, radius) if radius > 10.0 => {
+            "large circle at " + to_string(x) + "," + to_string(y)
+        }
+        Shape::Circle(_, _) => "small circle",
+        Shape::Rect(Point { x, y }, width, height) => {
+            "rect " + to_string(width) + "x" + to_string(height) +
+                " at " + to_string(x) + "," + to_string(y)
+        }
+        Shape::Empty => "nothing",
+    }
+}
+
+fun main() {
+    let origin = Point { x: 0.0, y: 0.0 };
+    let square = Shape::Rect(origin, 4.0, 5.0);
+    let big = Shape::Circle(Point { x: 1.5, y: -2.0 }, 12.0);
+    let empty = Shape::Empty;
+
+    println(area(square));
+    println(area(big));
+    println(area(empty));
+    println(describe(square));
+    println(describe(big));
+    println(describe(empty));
+}
