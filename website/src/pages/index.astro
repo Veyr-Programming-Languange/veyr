@@ -7,7 +7,7 @@ import { absoluteUrl, author, repoUrl, withBase } from '../data/site';
 
 const title = 'VEYR Programming Language — Self-Hosted Compiler by Rzfan03';
 const description =
-  'VEYR is a friendly, self-hosted programming language created by Rzfan03 (Zennius). Write clear code, get helpful errors, and build standalone Linux x86_64 programs with one command.';
+  'VEYR is a friendly, self-hosted programming language created by Rzfan03. Write clear code, get helpful errors, and build standalone Linux x86_64 programs with one command.';
 const heroSummary =
   'Created by Rzfan03, VEYR is a small language whose compiler, runtime, CLI, and assembler are written in VEYR itself.';
 
@@ -79,10 +79,32 @@ const homeSchema = [
         <h2 id="about-veyr">A programming language you can read inside out</h2>
         <p>
           VEYR is a small, self-hosted programming language created by
-          <a href={author.url} target="_blank" rel="author noreferrer">Rzfan03 (Zennius)</a>.
+          <a href={author.url} target="_blank" rel="author noreferrer">Rzfan03</a>.
           It pairs readable syntax and helpful error messages with a compiler, runtime, assembler,
           and command-line tool written in VEYR itself. Building a program produces one standalone
           executable for Linux x86_64, with no C compiler, linker, or external runtime needed.
+        </p>
+        <p>
+          The language stays compact without giving up the features that make real programs
+          pleasant to write. Functions, variables, strings with interpolation, growable lists,
+          structs, enums, and pattern matching with coverage checking are all built in. Named
+          groups keep related state together, multiple source files are joined with simple
+          relative imports, and strings, lists, structs, enums, and reference cycles are cleaned
+          up automatically by a tracing garbage collector.
+        </p>
+        <p>
+          The toolchain is designed to be understood from end to end: the lexer, parser, type
+          checker, x86_64 code generator, assembler, runtime, and CLI are all written in VEYR
+          under <code>selfhost/</code>, so the compiler can build itself with identical output at
+          each bootstrapping stage. Everything is open source under the MIT license, with
+          documentation, runnable examples, and a VS Code extension included in the repository.
+        </p>
+        <p>
+          <strong>Platform support:</strong> VEYR runs on Linux x86_64, and programs it builds are
+          standalone Linux x86_64 executables. On Windows, run the installer inside WSL with an
+          x86_64 Linux distribution. On macOS, use an x86_64 Linux virtual machine or container.
+          Native Windows and macOS builds, and other CPU architectures such as ARM64, are not
+          available yet.
         </p>
       </div>
 
@@ -123,11 +145,12 @@ const homeSchema = [
         </article>
 
         <article class="home-feature">
-          <h3>Build and run anywhere on Linux</h3>
+          <h3>Linux, WSL, or a VM</h3>
           <p>
-            Install with one command, then use <code>veyr run</code>, <code>veyr check</code>, and
-            <code>veyr build</code>. The VS Code extension adds syntax highlighting, snippets,
-            diagnostics, and commands.
+            Install with one command on Linux x86_64, or use WSL on Windows and an x86_64 Linux
+            VM/container on macOS. Then use <code>veyr run</code>, <code>veyr check</code>, and
+            <code>veyr build</code>, with VS Code syntax highlighting, snippets, diagnostics, and
+            commands.
           </p>
           <a href={withBase('/docs/getting-started/installation/')}>
             Install VEYR <i class="fa-solid fa-arrow-right icon" aria-hidden="true"></i>
