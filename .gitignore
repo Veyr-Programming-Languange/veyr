@@ -4,3 +4,6 @@
 /website/node_modules
 /website/dist
 /website/.astro
+
+# Local-only implementation plans
+/docs/superpowers
