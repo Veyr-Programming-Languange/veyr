@@ -1,0 +1,29 @@
+// Pattern guards and string operations.
+
+enum Token {
+    Number(Int),
+    Word(String),
+    End,
+}
+
+fun describe(token: Token) -> String {
+    match token {
+        Token::Number(n) if n < 0 => "negative",
+        Token::Number(0) => "zero",
+        Token::Number(n) if n % 2 == 0 => "even " + to_string(n),
+        Token::Number(_) => "odd",
+        Token::Word(w) if len(w) > 3 => "long word: " + w,
+        Token::Word(w) => "word: " + w,
+        Token::End => "end",
+    }
+}
+
+fun main() {
+    println(describe(Token::Number(-7)));
+    println(describe(Token::Number(0)));
+    println(describe(Token::Number(42)));
+    println(describe(Token::Number(7)));
+    println(describe(Token::Word("hi")));
+    println(describe(Token::Word("hello")));
+    println(describe(Token::End));
+}
