@@ -161,7 +161,130 @@
   text-wrap: balance;
 }
 
+/* Overview */
+
+.home-overview {
+  display: flex;
+  flex-direction: column;
+  gap: clamp(20px, 2.5vw, 32px);
+}
+
+.home-section-copy {
+  max-width: 78ch;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.home-section-copy h2 {
+  font-size: var(--step-subhead);
+}
+
+.home-section-copy p {
+  color: var(--ink-soft);
+  font-size: var(--step-lead);
+  line-height: 1.55;
+}
+
+.home-section-copy a,
+.home-feature a {
+  color: var(--accent-text);
+  font-weight: 600;
+  text-decoration: underline;
+  text-decoration-color: rgba(244, 167, 158, 0.4);
+  text-underline-offset: 4px;
+  transition: color 150ms ease, text-decoration-color 150ms ease;
+}
+
+.home-section-copy a:hover,
+.home-feature a:hover {
+  color: var(--ink);
+  text-decoration-color: var(--ink);
+}
+
+.home-feature-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: var(--gutter);
+}
+
+.home-feature {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-height: 250px;
+  padding: clamp(20px, 2.2vw, 28px);
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+}
+
+.home-feature h3 {
+  font-family: var(--font-sans);
+  font-size: 1.08rem;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  line-height: 1.25;
+}
+
+.home-feature p {
+  flex: 1;
+  color: var(--ink-soft);
+  font-size: 0.95rem;
+  line-height: 1.6;
+}
+
+.home-feature code {
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: var(--surface-2);
+  color: var(--ink);
+  font-size: 0.86em;
+}
+
+.home-feature a {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.9rem;
+  align-self: flex-start;
+}
+
+.home-feature a .icon {
+  font-size: 0.75rem;
+}
+
+.home-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.home-links a {
+  padding: 8px 12px;
+  border-radius: var(--radius-md);
+  background: var(--surface-2);
+  color: var(--ink-soft);
+  font-size: 0.9rem;
+  font-weight: 600;
+  transition: background-color 150ms ease, color 150ms ease;
+}
+
+.home-links a:hover {
+  background: var(--field);
+  color: var(--field-ink);
+}
+
 /* Responsive */
+
+@media (max-width: 1080px) {
+  .home-feature-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .home-feature {
+    min-height: 210px;
+  }
+}
 
 @media (max-width: 960px) {
   .hero-copy {
@@ -181,6 +304,14 @@
 }
 
 @media (max-width: 640px) {
+  .home-feature-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .home-feature {
+    min-height: 0;
+  }
+
   .hero-copy {
     padding: 0 4px;
   }

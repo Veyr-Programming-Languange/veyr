@@ -1,6 +1,6 @@
 ---
 title: Language basics
-description: The shape of a VEYR program, including top-level items, main, statements, blocks, and where to go next.
+description: "Learn the shape of a VEYR program: top-level items, main, statements, blocks, comments, and where to go next in the language guide."
 category: Language
 order: 30
 ---

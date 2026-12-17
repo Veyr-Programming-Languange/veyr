@@ -3,23 +3,51 @@ import BaseLayout from '../layouts/BaseLayout.astro';
 import SiteHeader from '../components/SiteHeader.astro';
 import SiteFooter from '../components/SiteFooter.astro';
 import '../styles/landing.css';
-import { repoUrl } from '../data/site';
+import { absoluteUrl, author, repoUrl, withBase } from '../data/site';
 
+const title = 'VEYR Programming Language — Self-Hosted Compiler by Rzfan03';
+const description =
+  'VEYR is a friendly, self-hosted programming language created by Rzfan03 (Zennius). Write clear code, get helpful errors, and build standalone Linux x86_64 programs with one command.';
 const heroSummary =
-  'A friendly language whose compiler, runtime, and CLI are written in VEYR.';
+  'Created by Rzfan03, VEYR is a small language whose compiler, runtime, CLI, and assembler are written in VEYR itself.';
+
+const rootUrl = absoluteUrl('/');
+const softwareId = `${rootUrl}#software`;
+const homeSchema = [
+  {
+    '@type': 'WebPage',
+    '@id': `${rootUrl}#webpage`,
+    url: rootUrl,
+    name: 'VEYR Programming Language',
+    description,
+    inLanguage: 'en',
+    isPartOf: { '@id': `${rootUrl}#website` },
+    about: { '@id': softwareId },
+  },
+  {
+    '@type': 'SoftwareSourceCode',
+    '@id': softwareId,
+    name: 'VEYR programming language toolchain',
+    description:
+      'A self-hosted compiler, x86_64 code generator, assembler, runtime, and command-line tool for the VEYR programming language.',
+    codeRepository: repoUrl,
+    programmingLanguage: 'VEYR',
+    runtimePlatform: 'Linux x86_64',
+    license: 'https://opensource.org/licenses/MIT',
+    author: { '@id': `${rootUrl}#person` },
+    keywords: ['VEYR', 'VEYR programming language', 'self-hosted compiler', 'Linux x86_64', 'Rzfan03'],
+  },
+];
 ---
 
-<BaseLayout
-  title="VEYR :: A friendly language that builds itself"
-  description="VEYR is a small, friendly programming language with clear syntax, helpful error messages, and one command to build and run your programs."
-  bodyClass="home"
->
+<BaseLayout title={title} description={description} bodyClass="home" schema={homeSchema}>
   <SiteHeader />
 
   <main id="main-content" class="home-shell">
     <section class="home-hero" aria-labelledby="hero-title">
       <div class="hero-masthead">
-        <h1 id="hero-title" class="hero-wordmark" aria-label="VEYR">
+        <h1 id="hero-title" class="hero-wordmark">
+          <span class="sr-only">VEYR Programming Language</span>
           <span aria-hidden="true">V</span>
           <span aria-hidden="true">E</span>
           <span aria-hidden="true">Y</span>
@@ -33,16 +61,86 @@ const heroSummary =
         </p>
 
         <div class="hero-actions">
-          <a class="btn btn--accent" href="/docs/getting-started/quick-start/">
+          <a class="btn btn--accent" href={withBase('/docs/getting-started/quick-start/')}>
             Quick start <i class="fa-solid fa-arrow-right icon" aria-hidden="true"></i>
           </a>
-          <a class="btn btn--ghost" href="/docs/">Documentation</a>
+          <a class="btn btn--ghost" href={withBase('/docs/')}>Documentation</a>
           <a class="hero-source-link" href={repoUrl} target="_blank" rel="noreferrer">
             <i class="fa-brands fa-github icon" aria-hidden="true"></i> Source on GitHub
           </a>
         </div>
 
         <p class="hero-summary">{heroSummary}</p>
+      </div>
+    </section>
+
+    <section class="home-overview" aria-labelledby="about-veyr">
+      <div class="home-section-copy">
+        <h2 id="about-veyr">A programming language you can read inside out</h2>
+        <p>
+          VEYR is a small, self-hosted programming language created by
+          <a href={author.url} target="_blank" rel="author noreferrer">Rzfan03 (Zennius)</a>.
+          It pairs readable syntax and helpful error messages with a compiler, runtime, assembler,
+          and command-line tool written in VEYR itself. Building a program produces one standalone
+          executable for Linux x86_64, with no C compiler, linker, or external runtime needed.
+        </p>
+      </div>
+
+      <div class="home-feature-grid">
+        <article class="home-feature">
+          <h3>Readable syntax</h3>
+          <p>
+            Functions use <code>fun</code>, logic reads as <code>and</code> / <code>or</code> /
+            <code>not</code>, newlines end statements, strings interpolate values, and structs,
+            enums, and pattern matching stay compact.
+          </p>
+          <a href={withBase('/docs/language/basics/')}>
+            Language basics <i class="fa-solid fa-arrow-right icon" aria-hidden="true"></i>
+          </a>
+        </article>
+
+        <article class="home-feature">
+          <h3>Self-hosted toolchain</h3>
+          <p>
+            The compiler front end, x86_64 code generator, assembler, runtime, and CLI all live in
+            <code>selfhost/</code>. Building the compiler twice produces the same file both times.
+          </p>
+          <a href={withBase('/docs/architecture/self-hosting/')}>
+            How VEYR builds itself <i class="fa-solid fa-arrow-right icon" aria-hidden="true"></i>
+          </a>
+        </article>
+
+        <article class="home-feature">
+          <h3>Memory handled for you</h3>
+          <p>
+            Strings, lists, structs, enums, and values that point at each other are cleaned up
+            automatically, including reference cycles. You never call <code>free</code> or write
+            lifetime rules.
+          </p>
+          <a href={withBase('/docs/architecture/memory/')}>
+            Automatic memory <i class="fa-solid fa-arrow-right icon" aria-hidden="true"></i>
+          </a>
+        </article>
+
+        <article class="home-feature">
+          <h3>Build and run anywhere on Linux</h3>
+          <p>
+            Install with one command, then use <code>veyr run</code>, <code>veyr check</code>, and
+            <code>veyr build</code>. The VS Code extension adds syntax highlighting, snippets,
+            diagnostics, and commands.
+          </p>
+          <a href={withBase('/docs/getting-started/installation/')}>
+            Install VEYR <i class="fa-solid fa-arrow-right icon" aria-hidden="true"></i>
+          </a>
+        </article>
+      </div>
+
+      <div class="home-links" aria-label="Popular documentation pages">
+        <a href={withBase('/docs/getting-started/quick-start/')}>Quick start</a>
+        <a href={withBase('/docs/language/data-types/')}>Types, structs, and enums</a>
+        <a href={withBase('/docs/language/pattern-matching/')}>Pattern matching</a>
+        <a href={withBase('/docs/reference/cli/')}>Command reference</a>
+        <a href={withBase('/docs/reference/status/')}>What works today</a>
       </div>
     </section>
   </main>

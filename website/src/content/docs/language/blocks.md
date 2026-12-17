@@ -1,6 +1,6 @@
 ---
 title: Blocks and expressions
-description: How braces, statements, newlines, optional semicolons, block values, scopes, and Never work in VEYR.
+description: "How blocks, statements, newlines, optional semicolons, block values, scopes, and the Never type work in VEYR programs."
 category: Language
 order: 36
 ---

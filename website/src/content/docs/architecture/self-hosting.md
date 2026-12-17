@@ -1,6 +1,6 @@
 ---
 title: How VEYR builds itself
-description: How VEYR builds its own compiler, runtime, and command-line tool, step by step.
+description: "How the self-hosted VEYR compiler, assembler, runtime, and CLI build themselves, stage by stage, into identical output."
 category: Architecture
 order: 80
 ---

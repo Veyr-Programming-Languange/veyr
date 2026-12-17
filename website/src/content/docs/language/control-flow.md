@@ -1,6 +1,6 @@
 ---
 title: If and else
-description: How to choose between branches with if, else, and else if in VEYR.
+description: "Use if, else, and else if to choose between branches in VEYR, and see how if works as an expression that returns a value."
 category: Language
 order: 37
 ---

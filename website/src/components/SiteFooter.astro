@@ -1,5 +1,5 @@
 ---
-import { repoUrl } from '../data/site';
+import { author, repoUrl, withBase } from '../data/site';
 const year = new Intl.DateTimeFormat('en', { year: 'numeric' }).format(new Date());
 ---
 
@@ -12,11 +12,11 @@ const year = new Intl.DateTimeFormat('en', { year: 'numeric' }).format(new Date(
 
     <div class="footer-col">
       <h2>Documentation</h2>
-      <a href="/docs/">Introduction</a>
-      <a href="/docs/getting-started/installation/">Installation</a>
-      <a href="/docs/language/basics/">Language basics</a>
-      <a href="/docs/architecture/self-hosting/">How VEYR builds itself</a>
-      <a href="/docs/reference/cli/">Commands</a>
+      <a href={withBase('/docs/')}>Introduction</a>
+      <a href={withBase('/docs/getting-started/installation/')}>Installation</a>
+      <a href={withBase('/docs/language/basics/')}>Language basics</a>
+      <a href={withBase('/docs/architecture/self-hosting/')}>How VEYR builds itself</a>
+      <a href={withBase('/docs/reference/cli/')}>Commands</a>
     </div>
 
     <div class="footer-col">
@@ -24,19 +24,25 @@ const year = new Intl.DateTimeFormat('en', { year: 'numeric' }).format(new Date(
       <a href={repoUrl} target="_blank" rel="noreferrer">
         <i class="fa-brands fa-github icon" aria-hidden="true"></i> Source on GitHub
       </a>
+      <a href={author.url} target="_blank" rel="author noreferrer">
+        <i class="fa-brands fa-github icon" aria-hidden="true"></i> Rzfan03 (creator)
+      </a>
       <a href={`${repoUrl}/blob/main/LICENSE`} target="_blank" rel="noreferrer">
         <i class="fa-solid fa-scale-balanced icon" aria-hidden="true"></i> MIT license
       </a>
-      <a href="/docs/reference/status/">
+      <a href={withBase('/docs/reference/status/')}>
         <i class="fa-solid fa-circle-info icon" aria-hidden="true"></i> What works today
       </a>
-      <a href="/docs/getting-started/quick-start/">
+      <a href={withBase('/docs/getting-started/quick-start/')}>
         <i class="fa-solid fa-terminal icon" aria-hidden="true"></i> Quick start
       </a>
     </div>
 
     <div class="footer-meta">
-      <span>© {year} VEYR Programming Language contributors. MIT licensed.</span>
+      <span>
+        © {year} VEYR Programming Language · Created by
+        <a href={author.url} target="_blank" rel="author noreferrer">Rzfan03</a>
+      </span>
       <span>Built with VEYR</span>
     </div>
   </div>

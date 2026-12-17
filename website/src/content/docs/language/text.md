@@ -1,6 +1,6 @@
 ---
 title: Text and bytes
-description: How strings, byte access, slicing, files, and program arguments work in VEYR.
+description: "Work with String values in VEYR: text, byte access, slicing, file I/O, program arguments, and string interpolation."
 category: Language
 order: 44
 ---

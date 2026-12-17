@@ -4,7 +4,8 @@ VEYR is a small programming language with a native, self-hosted toolchain.
 This repository contains the compiler, x86_64 backend, assembler, runtime, CLI,
 examples, website docs, and editor support.
 
-The toolchain implements the Phase 1 core of the v0.2 PRD plus structs, enums,
+VEYR was created and is maintained by
+**[Rzfan03 (Zennius)](https://github.com/Rzfan03)**. The toolchain implements the Phase 1 core of the v0.2 PRD plus structs, enums,
 and pattern matching from Phase 2. Most of it is written in VEYR itself under
 [`selfhost/`](selfhost); a small Rust compiler and C runtime remain as a
 development bootstrap (Stage0).
@@ -22,6 +23,7 @@ development bootstrap (Stage0).
 - [Status and deviations](#status-and-deviations)
 - [How the toolchain works](#how-the-toolchain-works)
 - [Testing](#testing)
+- [Author](#author)
 - [License](#license)
 
 ## Quick start
@@ -706,8 +708,16 @@ cd website
 npm run build
 ```
 
+The website deploys to GitHub Pages at
+<https://veyr-programming-languange.github.io/veyr/> through
+[`.github/workflows/pages.yml`](.github/workflows/pages.yml). It is served from
+the `/veyr` base path. For a custom domain at the root, build with
+`PUBLIC_BASE_PATH=/` and `PUBLIC_SITE_URL=https://your.domain`.
+
 ## Documentation
 
+- [VEYR docs website](https://veyr-programming-languange.github.io/veyr/):
+  installation, language guide, CLI, architecture, and status.
 - [`website/src/content/docs/`](website/src/content/docs): user documentation
   source for the docs site.
 - [`docs/selfhost-spec.md`](docs/selfhost-spec.md): self-hosting spec and
@@ -715,6 +725,12 @@ npm run build
 - [`examples/`](examples): runnable example programs.
 - [`editors/vscode/README.md`](editors/vscode/README.md): VS Code extension
   guide.
+
+## Author
+
+VEYR is created and maintained by [Rzfan03](https://github.com/Rzfan03), also
+known as Zennius. The compiler, assembler, runtime, CLI, VS Code extension,
+website, and documentation are part of this project.
 
 ## License
 

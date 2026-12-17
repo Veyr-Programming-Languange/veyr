@@ -1,6 +1,6 @@
 ---
 title: Quick start
-description: Write, check, build, and run your first VEYR program in a few minutes.
+description: "Write, check, build, and run your first VEYR program in minutes, including loops, multiple files, and command-line arguments."
 category: Start
 order: 20
 ---

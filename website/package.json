@@ -2,6 +2,8 @@
   "name": "veyr-docs",
   "version": "0.1.0",
   "private": true,
+  "description": "Documentation website for the VEYR programming language by Rzfan03.",
+  "author": "Rzfan03 (https://github.com/Rzfan03)",
   "type": "module",
   "scripts": {
     "dev": "astro dev",
@@ -11,6 +13,7 @@
   },
   "dependencies": {
     "@astrojs/mdx": "^8.2.0",
+    "@astrojs/sitemap": "^3.7.8",
     "@expressive-code/core": "^0.44.4",
     "@fontsource-variable/bodoni-moda": "^5.3.1",
     "@fontsource-variable/jetbrains-mono": "^5.3.1",

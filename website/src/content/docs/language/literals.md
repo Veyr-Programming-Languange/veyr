@@ -1,6 +1,6 @@
 ---
 title: Literals and values
-description: How to write whole numbers, decimal numbers, strings, Booleans, and Unit values in VEYR.
+description: "How to write integers, floats, strings, Booleans, and Unit values in VEYR, with escapes and numeric literal formats."
 category: Language
 order: 32
 ---

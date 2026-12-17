@@ -1,6 +1,6 @@
 ---
 title: Panics and assertions
-description: How to stop a program on purpose with panic and assert, and which runtime checks can stop it.
+description: "How to stop a VEYR program on purpose with panic and assert, and which runtime checks can stop execution early."
 category: Language
 order: 48
 ---

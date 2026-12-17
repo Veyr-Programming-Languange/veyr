@@ -1,6 +1,6 @@
 ---
 title: Pattern matching
-description: How match works, with patterns, conditions, bindings, and complete coverage.
+description: "Use match in VEYR to destructure values, bind names, add guards, and check that every enum or Bool case is covered."
 category: Language
 order: 42
 ---

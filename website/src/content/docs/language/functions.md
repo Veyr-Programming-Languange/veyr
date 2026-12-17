@@ -1,6 +1,6 @@
 ---
 title: Functions
-description: How to define and call functions, return values, and use recursion in VEYR.
+description: "Define and call functions in VEYR with fun, return values, forward references, recursion, parameters, and return types."
 category: Language
 order: 34
 ---

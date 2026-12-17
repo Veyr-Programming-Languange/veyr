@@ -2,8 +2,13 @@
 name = "veyrc"
 version = "0.1.0"
 edition = "2021"
-description = "The VEYR programming language compiler"
+description = "The VEYR programming language compiler by Rzfan03"
 license = "MIT"
+authors = ["Rzfan03 <fajrulsyaban47@gmail.com>"]
+homepage = "https://github.com/Veyr-Programming-Languange/veyr"
+repository = "https://github.com/Veyr-Programming-Languange/veyr"
+keywords = ["veyr", "programming-language", "compiler", "self-hosted", "x86-64"]
+categories = ["compilers", "command-line-utilities"]
 
 [[bin]]
 name = "veyrc"

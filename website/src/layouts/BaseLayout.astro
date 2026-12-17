@@ -5,14 +5,84 @@ import '@fontsource-variable/bodoni-moda/wght-italic.css';
 import '@fontsource-variable/jetbrains-mono';
 import '@fortawesome/fontawesome-free/css/all.min.css';
 import '../styles/global.css';
+import { absoluteUrl, author, repoUrl, siteDescription, siteName, siteOrigin, withBase } from '../data/site';
 
 interface Props {
   title: string;
   description: string;
   bodyClass?: string;
+  type?: 'website' | 'article';
+  noindex?: boolean;
+  keywords?: string[];
+  schema?: Record<string, unknown> | Record<string, unknown>[];
 }
 
-const { title, description, bodyClass = '' } = Astro.props;
+const {
+  title,
+  description,
+  bodyClass = '',
+  type = 'website',
+  noindex = false,
+  keywords = [],
+  schema = [],
+} = Astro.props;
+
+const origin = Astro.site ?? new URL(siteOrigin);
+const rootUrl = absoluteUrl('/');
+const canonicalUrl = new URL(Astro.url.pathname, origin).href;
+const ogImageUrl = absoluteUrl('/og-image.png');
+const personId = `${rootUrl}#person`;
+const websiteId = `${rootUrl}#website`;
+const allKeywords = [
+  'VEYR',
+  'VEYR programming language',
+  'self-hosted compiler',
+  'programming language',
+  'Linux x86_64',
+  'Rzfan03',
+  'Zennius',
+  ...keywords,
+];
+const robots = noindex
+  ? 'noindex, follow'
+  : 'index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1';
+
+const pageNodes = Array.isArray(schema) ? schema : [schema];
+const structuredData = {
+  '@context': 'https://schema.org',
+  '@graph': [
+    {
+      '@type': 'Person',
+      '@id': personId,
+      name: author.name,
+      alternateName: author.alias,
+      url: author.url,
+      sameAs: [author.url],
+      jobTitle: 'Creator and maintainer of VEYR',
+      description: `${author.name} (${author.alias}) created the VEYR programming language and its self-hosted toolchain.`,
+    },
+    {
+      '@type': 'WebSite',
+      '@id': websiteId,
+      url: rootUrl,
+      name: siteName,
+      alternateName: ['VEYR', 'VEYR lang', 'VEYR programming language'],
+      description: siteDescription,
+      inLanguage: 'en',
+      creator: { '@id': personId },
+      publisher: { '@id': personId },
+      about: {
+        '@type': 'SoftwareSourceCode',
+        name: 'VEYR programming language',
+        codeRepository: repoUrl,
+        programmingLanguage: 'VEYR',
+        license: 'https://opensource.org/licenses/MIT',
+      },
+    },
+    ...pageNodes,
+  ],
+};
+const jsonLd = JSON.stringify(structuredData).replace(/</g, '\\u003c');
 ---
 
 <!doctype html>
@@ -21,13 +91,39 @@ const { title, description, bodyClass = '' } = Astro.props;
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="generator" content={Astro.generator} />
+    <title>{title}</title>
     <meta name="description" content={description} />
+    <meta name="author" content={`${author.name} (${author.alias})`} />
+    <meta name="keywords" content={allKeywords.join(', ')} />
+    <meta name="robots" content={robots} />
     <meta name="theme-color" content="#0e0a0a" />
+    <link rel="canonical" href={canonicalUrl} />
+    <link rel="icon" type="image/svg+xml" href={withBase('/favicon.svg')} />
+    <link rel="apple-touch-icon" href={withBase('/apple-touch-icon.png')} />
+    <link rel="sitemap" type="application/xml" href={withBase('/sitemap-index.xml')} />
+    <link rel="author" href={author.url} />
+
+    <meta property="og:site_name" content={siteName} />
     <meta property="og:title" content={title} />
     <meta property="og:description" content={description} />
-    <meta property="og:type" content="website" />
-    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
-    <title>{title}</title>
+    <meta property="og:url" content={canonicalUrl} />
+    <meta property="og:type" content={type} />
+    <meta property="og:locale" content="en_US" />
+    <meta property="og:image" content={ogImageUrl} />
+    <meta property="og:image:type" content="image/png" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="og:image:alt" content="VEYR Programming Language — a friendly, self-hosted language by Rzfan03" />
+    {type === 'article' && <meta property="article:author" content={author.name} />}
+
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content={title} />
+    <meta name="twitter:description" content={description} />
+    <meta name="twitter:image" content={ogImageUrl} />
+    <meta name="twitter:image:alt" content="VEYR Programming Language — a friendly, self-hosted language by Rzfan03" />
+
+    <script type="application/ld+json" is:inline set:html={jsonLd} />
+    <slot name="head" />
     <script is:inline>
       document.documentElement.classList.add('js');
     </script>

@@ -1,6 +1,6 @@
 ---
 title: Working with multiple files
-description: How to split your program across files using simple relative imports.
+description: "Split VEYR programs across multiple files with simple relative imports, load each file once, and catch circular imports."
 category: Language
 order: 47
 ---

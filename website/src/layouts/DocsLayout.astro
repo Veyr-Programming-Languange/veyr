@@ -3,7 +3,7 @@ import { getCollection, type CollectionEntry } from 'astro:content';
 import BaseLayout from './BaseLayout.astro';
 import SiteHeader from '../components/SiteHeader.astro';
 import SiteFooter from '../components/SiteFooter.astro';
-import { categories, docHref } from '../data/site';
+import { absoluteUrl, author, categories, docHref, docPath, repoUrl } from '../data/site';
 import '../styles/docs.css';
 
 interface Heading {
@@ -40,9 +40,48 @@ const activeNav =
       : entry.data.category === 'Reference'
         ? 'cli'
         : 'docs';
+
+const rootUrl = absoluteUrl('/');
+const pageUrl = absoluteUrl(docPath(entry.id));
+const docsSchema = [
+  {
+    '@type': 'TechArticle',
+    '@id': `${pageUrl}#article`,
+    headline: entry.data.title,
+    description: entry.data.description,
+    inLanguage: 'en',
+    url: pageUrl,
+    mainEntityOfPage: pageUrl,
+    author: { '@id': `${rootUrl}#person`, '@type': 'Person', name: author.name, url: author.url },
+    publisher: { '@id': `${rootUrl}#person` },
+    isPartOf: { '@id': `${rootUrl}#website`, '@type': 'WebSite' },
+    about: {
+      '@type': 'SoftwareSourceCode',
+      name: 'VEYR programming language',
+      codeRepository: repoUrl,
+      programmingLanguage: 'VEYR',
+    },
+  },
+  {
+    '@type': 'BreadcrumbList',
+    '@id': `${pageUrl}#breadcrumb`,
+    itemListElement: [
+      { '@type': 'ListItem', position: 1, name: 'VEYR', item: rootUrl },
+      { '@type': 'ListItem', position: 2, name: 'Documentation', item: absoluteUrl('/docs/') },
+      { '@type': 'ListItem', position: 3, name: entry.data.title, item: pageUrl },
+    ],
+  },
+];
 ---
 
-<BaseLayout title={`${entry.data.title} :: VEYR Docs`} description={entry.data.description} bodyClass="docs-page">
+<BaseLayout
+  title={`${entry.data.title} | VEYR Programming Language Docs`}
+  description={entry.data.description}
+  bodyClass="docs-page"
+  type="article"
+  keywords={[entry.data.title, `${entry.data.category} VEYR documentation`]}
+  schema={docsSchema}
+>
   <SiteHeader active={activeNav} />
 
   <button

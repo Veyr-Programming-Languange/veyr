@@ -1,6 +1,6 @@
 ---
 title: VS Code extension
-description: Use the VEYR extension for syntax highlighting, snippets, diagnostics, and compiler commands in Visual Studio Code.
+description: "Add VEYR language support to Visual Studio Code with syntax highlighting, snippets, diagnostics, and build, run, and check commands."
 category: Start
 order: 25
 ---

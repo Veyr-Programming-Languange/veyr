@@ -1,6 +1,6 @@
 ---
 title: Loops
-description: How to repeat code with while and for loops, break, and continue in VEYR.
+description: "Repeat code in VEYR with while and for loops, walk ranges and lists, and control iteration using break and continue."
 category: Language
 order: 38
 ---

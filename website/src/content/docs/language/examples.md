@@ -1,6 +1,6 @@
 ---
 title: Examples
-description: Complete, runnable VEYR programs with their real output.
+description: "Complete, runnable VEYR programming language examples with real output, from fizzbuzz and groups to shapes and pattern matching."
 category: Language
 order: 75
 ---

@@ -1,6 +1,6 @@
 ---
 title: Automatic memory
-description: How VEYR frees memory automatically, including values that refer to each other in cycles.
+description: "How VEYR handles memory automatically, reclaiming strings, lists, structs, and cycles without manual free calls or lifetime rules."
 category: Architecture
 order: 100
 ---

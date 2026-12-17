@@ -1,6 +1,6 @@
 ---
 title: From code to a program
-description: How VEYR turns your source into a standalone program for Linux x86_64.
+description: "How the VEYR compiler turns source into a standalone Linux x86_64 executable, from tokens and assembly to a static ELF file."
 category: Architecture
 order: 90
 ---

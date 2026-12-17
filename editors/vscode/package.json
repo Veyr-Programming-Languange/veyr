@@ -1,9 +1,13 @@
 {
   "name": "veyr",
   "displayName": "VEYR",
-  "description": "Syntax highlighting, snippets, diagnostics, and compiler commands for the VEYR programming language.",
+  "description": "VEYR programming language support by Rzfan03: syntax highlighting, snippets, diagnostics, and compiler commands.",
   "version": "0.1.0",
   "publisher": "veyr-lang",
+  "author": {
+    "name": "Rzfan03",
+    "url": "https://github.com/Rzfan03"
+  },
   "license": "MIT",
   "icon": "icon.png",
   "galleryBanner": {
@@ -27,8 +31,12 @@
   ],
   "keywords": [
     "veyr",
-    "language",
-    "compiler"
+    "veyr language",
+    "programming language",
+    "language support",
+    "syntax highlighting",
+    "self-hosted compiler",
+    "rzfan03"
   ],
   "main": "./extension.js",
   "scripts": {

@@ -1,6 +1,6 @@
 ---
 import SearchModal from './SearchModal.astro';
-import { repoUrl } from '../data/site';
+import { repoUrl, withBase } from '../data/site';
 
 interface Props {
   active?: 'docs' | 'language' | 'architecture' | 'cli';
@@ -11,13 +11,13 @@ const { active } = Astro.props;
 
 <header class="site-header" id="site-header">
   <div class="site-header-inner">
-    <a class="wordmark" href="/" aria-label="VEYR home">VEYR<span class="wordmark-mark" aria-hidden="true">::</span></a>
+    <a class="wordmark" href={withBase('/')} aria-label="VEYR home">VEYR<span class="wordmark-mark" aria-hidden="true">::</span></a>
 
     <nav class="site-nav" id="site-nav" aria-label="Main navigation">
-      <a href="/docs/" class={active === 'docs' ? 'is-active' : ''}>Docs</a>
-      <a href="/docs/language/basics/" class={active === 'language' ? 'is-active' : ''}>Language</a>
-      <a href="/docs/architecture/self-hosting/" class={active === 'architecture' ? 'is-active' : ''}>How it works</a>
-      <a href="/docs/reference/cli/" class={active === 'cli' ? 'is-active' : ''}>Commands</a>
+      <a href={withBase('/docs/')} class={active === 'docs' ? 'is-active' : ''}>Docs</a>
+      <a href={withBase('/docs/language/basics/')} class={active === 'language' ? 'is-active' : ''}>Language</a>
+      <a href={withBase('/docs/architecture/self-hosting/')} class={active === 'architecture' ? 'is-active' : ''}>How it works</a>
+      <a href={withBase('/docs/reference/cli/')} class={active === 'cli' ? 'is-active' : ''}>Commands</a>
       <a href={repoUrl} target="_blank" rel="noreferrer">
         GitHub <i class="fa-brands fa-github icon" aria-hidden="true"></i>
       </a>

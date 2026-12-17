@@ -1,6 +1,6 @@
 ---
 title: Lists
-description: How to create and work with growable lists, including indexing, length, and nesting.
+description: "Create and work with growable List<T> values in VEYR: indexing, length, nesting, push, pop, and built-in list functions."
 category: Language
 order: 43
 ---

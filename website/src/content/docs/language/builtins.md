@@ -1,6 +1,6 @@
 ---
 title: Built-in functions
-description: The functions that come with VEYR for printing, conversion, checks, files, strings, and lists.
+description: "Reference for VEYR built-in functions for printing, conversion, assertions, file access, strings, lists, and program arguments."
 category: Language
 order: 45
 ---

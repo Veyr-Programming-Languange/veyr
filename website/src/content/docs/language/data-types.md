@@ -1,6 +1,6 @@
 ---
 title: Data types
-description: An overview of VEYR's built-in types, your own structs and enums, and how types are checked.
+description: "Overview of VEYR data types: Int, Float, Bool, String, Unit, List<T>, and how structs, enums, and type checking work."
 category: Language
 order: 39
 ---

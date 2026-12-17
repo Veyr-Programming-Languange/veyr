@@ -1,6 +1,6 @@
 ---
 title: Writing code
-description: How VEYR source is written, including names, keywords, comments, symbols, and whitespace.
+description: "How VEYR source is written: names, keywords, comments, symbols, whitespace, and the basic rules for writing VEYR code."
 category: Language
 order: 31
 ---

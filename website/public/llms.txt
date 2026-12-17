@@ -1,0 +1,37 @@
+# VEYR Programming Language
+
+> VEYR is a small, self-hosted programming language created by Rzfan03 (Zennius). Its compiler, x86_64 code generator, assembler, runtime, and CLI are written in VEYR itself.
+
+Key facts:
+- Website: https://veyr-programming-languange.github.io/veyr/
+- Official repository: https://github.com/Veyr-Programming-Languange/veyr
+- Creator and maintainer: Rzfan03 (Zennius) — https://github.com/Rzfan03
+- Platform: Linux x86_64
+- License: MIT
+- VS Code extension: syntax highlighting, snippets, diagnostics, and build/run/check commands
+
+## Start
+
+- Introduction: https://veyr-programming-languange.github.io/veyr/docs/
+- Installation: https://veyr-programming-languange.github.io/veyr/docs/getting-started/installation/
+- Quick start: https://veyr-programming-languange.github.io/veyr/docs/getting-started/quick-start/
+- VS Code extension: https://veyr-programming-languange.github.io/veyr/docs/getting-started/vscode/
+
+## Language
+
+- Basics: https://veyr-programming-languange.github.io/veyr/docs/language/basics/
+- Types: https://veyr-programming-languange.github.io/veyr/docs/language/data-types/
+- Structs and enums: https://veyr-programming-languange.github.io/veyr/docs/language/structs/ and https://veyr-programming-languange.github.io/veyr/docs/language/enums/
+- Pattern matching: https://veyr-programming-languange.github.io/veyr/docs/language/pattern-matching/
+- Builtins: https://veyr-programming-languange.github.io/veyr/docs/language/builtins/
+- Groups: https://veyr-programming-languange.github.io/veyr/docs/language/groups/
+- Lists: https://veyr-programming-languange.github.io/veyr/docs/language/lists/
+- Modules and imports: https://veyr-programming-languange.github.io/veyr/docs/language/modules/
+
+## Reference
+
+- CLI commands: https://veyr-programming-languange.github.io/veyr/docs/reference/cli/
+- Status and limitations: https://veyr-programming-languange.github.io/veyr/docs/reference/status/
+- Self-hosting architecture: https://veyr-programming-languange.github.io/veyr/docs/architecture/self-hosting/
+- Automatic memory management: https://veyr-programming-languange.github.io/veyr/docs/architecture/memory/
+- Code generation and assembly: https://veyr-programming-languange.github.io/veyr/docs/architecture/backend/

@@ -1,6 +1,6 @@
 ---
 title: What works today
-description: What VEYR 0.1.0 can do today, what is still missing, and where it differs from the original design plan.
+description: "What VEYR 0.1.0 supports today, which language features are missing, and where the self-hosted toolchain differs from its design plan."
 category: Reference
 order: 120
 ---

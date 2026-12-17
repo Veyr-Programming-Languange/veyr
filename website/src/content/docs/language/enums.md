@@ -1,6 +1,6 @@
 ---
 title: Enums
-description: How to define choice types with variants, build enum values, and match on them.
+description: "Define choice types with enums in VEYR, create values with variants, and match every case with pattern matching."
 category: Language
 order: 41
 ---

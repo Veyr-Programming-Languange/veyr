@@ -1,6 +1,6 @@
 ---
 title: Structs
-description: How to define named records with fields, build struct values, and read or change fields.
+description: "Define structs in VEYR, build values with named fields or positional arguments, and read or update fields safely."
 category: Language
 order: 40
 ---

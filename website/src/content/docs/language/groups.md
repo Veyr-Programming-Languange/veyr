@@ -1,6 +1,6 @@
 ---
 title: Groups
-description: How to keep related values together with named groups and group.member access.
+description: "Keep related values together with named groups in VEYR, access them with group.member, and understand global and local groups."
 category: Language
 order: 46
 ---

@@ -1,6 +1,6 @@
 ---
 title: Variables
-description: How to declare values with let and var, when they can change, and how scopes and sharing work.
+description: "Declare values with let and var in VEYR, learn when variables can change, and see how scopes, shadowing, and sharing work."
 category: Language
 order: 33
 ---

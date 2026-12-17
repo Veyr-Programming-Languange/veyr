@@ -1,6 +1,6 @@
 ---
 title: VEYR in one page
-description: A friendly programming language with clear syntax, automatic memory management, and a compiler written in itself.
+description: "VEYR is a friendly, self-hosted programming language by Rzfan03 with clear syntax, automatic memory management, and a compiler written in VEYR."
 category: Start
 order: 0
 ---

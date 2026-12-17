@@ -1,6 +1,6 @@
 ---
 title: Commands
-description: The veyr commands, options, exit codes, and how VEYR finds its runtime files.
+description: "Reference for the veyr command-line tool: build, run, check, version, and help commands, options, exit codes, and runtime lookup."
 category: Reference
 order: 110
 ---

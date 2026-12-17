@@ -1,6 +1,6 @@
 ---
 title: Install VEYR
-description: Install the VEYR toolchain on Linux x86_64 with one command.
+description: "Install the VEYR programming language toolchain on Linux x86_64 with one command, or build the self-hosted compiler from source."
 category: Start
 order: 10
 ---

@@ -1,6 +1,6 @@
 ---
 title: Operators
-description: How arithmetic, comparisons, logic, and unary operators behave and bind in VEYR.
+description: "How arithmetic, comparison, logic, and unary operators work and bind in VEYR, including precedence and short-circuiting."
 category: Language
 order: 35
 ---
