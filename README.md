@@ -4,8 +4,7 @@ VEYR is a small programming language with a native, self-hosted toolchain.
 This repository contains the compiler, x86_64 backend, assembler, runtime, CLI,
 examples, website docs, and editor support.
 
-VEYR was created and is maintained by
-**[Rzfan03 (Zennius)](https://github.com/Rzfan03)**. The toolchain implements the Phase 1 core of the v0.2 PRD plus structs, enums,
+The toolchain implements the Phase 1 core of the v0.2 PRD plus structs, enums,
 and pattern matching from Phase 2. Most of it is written in VEYR itself under
 [`selfhost/`](selfhost); a small Rust compiler and C runtime remain as a
 development bootstrap (Stage0).
@@ -23,7 +22,6 @@ development bootstrap (Stage0).
 - [Status and deviations](#status-and-deviations)
 - [How the toolchain works](#how-the-toolchain-works)
 - [Testing](#testing)
-- [Author](#author)
 - [License](#license)
 
 ## Quick start
@@ -725,12 +723,6 @@ the `/veyr` base path. For a custom domain at the root, build with
 - [`examples/`](examples): runnable example programs.
 - [`editors/vscode/README.md`](editors/vscode/README.md): VS Code extension
   guide.
-
-## Author
-
-VEYR is created and maintained by [Rzfan03](https://github.com/Rzfan03), also
-known as Zennius. The compiler, assembler, runtime, CLI, VS Code extension,
-website, and documentation are part of this project.
 
 ## License
 
