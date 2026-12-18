@@ -876,13 +876,13 @@ fun check_assign(target: Expr, value: Expr, at: Int) -> HirStmt {
                 let mindex = find_member(members, field.name);
                 if mindex < 0 {
                     let ignored = check_expr(value, TypeExpect.NoExpect);
-                    error_at("group `" + group_name + "` has no member `" + field.name + "`", field.start);
+                    error_at("group `" + group_name + "` has no member `" + field.name + "`; access members with `@" + group_name + "::member`", field.start);
                     return HirStmt { kind: HirStmtKind.HExpr(error_hir_expr(at)), at: at };
                 }
                 let member_info = list_get(members, mindex);
                 let value_hir = check_expr(value, TypeExpect.Expect(member_info.ty));
                 if not member_info.mutable {
-                    error_at("cannot assign to immutable group member `" + group_name + "." + field.name + "`; declare it with `var` in the group", at);
+                    error_at("cannot assign to immutable group member `@" + group_name + "::" + field.name + "`; declare it with `var` in the group", at);
                 }
                 return HirStmt {
                     kind: HirStmtKind.HGroupAssign(group_access_of(entry, mindex), value_hir),
@@ -982,7 +982,7 @@ fun check_group_access(grp: Ident, member: Ident, at: Int) -> HirExpr {
     let members = entry.members;
     let mindex = find_member(members, member.name);
     if mindex < 0 {
-        error_at("group `" + grp.name + "` has no member `" + member.name + "`", member.start);
+        error_at("group `" + grp.name + "` has no member `" + member.name + "`; access members with `@" + grp.name + "::member`", member.start);
         return error_hir_expr(at);
     }
     let member_ty = list_get(members, mindex).ty;
@@ -1580,7 +1580,7 @@ fun check_field(base: Expr, field: Ident, at: Int) -> HirExpr {
                     let members = entry.members;
                     let mindex = find_member(members, field.name);
                     if mindex < 0 {
-                        error_at("group `" + name + "` has no member `" + field.name + "`", field.start);
+                        error_at("group `" + name + "` has no member `" + field.name + "`; access members with `@" + name + "::member`", field.start);
                         return error_hir_expr(at);
                     }
                     let member_ty = list_get(members, mindex).ty;

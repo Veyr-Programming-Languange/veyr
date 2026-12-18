@@ -41,9 +41,9 @@ function, or return it.
 
 ## Reading and changing members
 
-Access a member with the signature form `@group_name::member_name`. The
-dotted form `group_name.member_name` also works. Read a member like any value;
-assign to it to change it.
+Access a member with `@group_name::member_name`. The dotted form
+`group_name.member_name` also works. Read a member like any value; assign to
+it to change it.
 
 ```veyr title="group-basic.veyr"
 group settings {
@@ -76,8 +76,9 @@ be assigned a new `Int`.
   `Shape.Circle`.
 - A bare group name such as `settings` is not a value. The compiler notes that
   it is a group and suggests `@settings::member`.
-- A misspelled member name in `@settings::member` is an error and lists the
-  available members.
+- A misspelled member name in `@settings::member` is an error; the message
+  names the group and the missing member and shows the `@group::member`
+  form.
 
 ## Member types and mutation
 
@@ -352,8 +353,8 @@ one of them.
 
 ## Common mistakes
 
-- Writing `group::member` or `Shape::Circle` instead of `@group::member` or
-  `group.member` and `Shape.Circle`.
+- Writing `group::member` without `@` instead of `@group::member`, or
+  writing `Shape::Circle` instead of `Shape.Circle`.
 - Assigning to a `let` member, or changing a field reached through a `let`
   member.
 - Expecting a local group member to keep its value between loop iterations.

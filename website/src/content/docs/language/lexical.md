@@ -158,7 +158,9 @@ Some punctuation marks are read as one or two characters:
 | `[ ]` | Not used by VEYR |
 | `,` | Separates fields, arguments, variants, and match arms |
 | `;` | Optional statement terminator |
-| `.` | Field access, group members, enum variants, and method calls |
+| `.` | Field access, enum variants, method calls, and the optional dotted group form `group.member` |
+| `@` | Starts a group member access such as `@config::count` |
+| `::` | Separates the group and member in `@group::member` |
 | `:` | Type annotations, struct field definitions and patterns |
 | `->` | Function return type |
 | `=>` | Match arm pattern and body |

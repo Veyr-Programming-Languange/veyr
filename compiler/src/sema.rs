@@ -980,7 +980,7 @@ impl<'a> FnChecker<'a> {
                                         if !mutable {
                                             self.error(
                                                 format!(
-                                                    "cannot assign to immutable group member `{grp}.{}`; declare it with `var` in the group",
+                                                    "cannot assign to immutable group member `@{grp}::{}`; declare it with `var` in the group",
                                                     field.name
                                                 ),
                                                 *span,
@@ -996,7 +996,7 @@ impl<'a> FnChecker<'a> {
                                         let _ = self.check_expr(value, None);
                                         self.error(
                                             format!(
-                                                "group `{grp}` has no member `{}`",
+                                                "group `{grp}` has no member `{}`; access members with `@{grp}::member`",
                                                 field.name
                                             ),
                                             field.span,
@@ -1280,7 +1280,7 @@ impl<'a> FnChecker<'a> {
                                 None => {
                                     self.error(
                                         format!(
-                                            "group `{grp}` has no member `{}`",
+                                            "group `{grp}` has no member `{}`; access members with `@{grp}::member`",
                                             field.name
                                         ),
                                         field.span,
@@ -3869,11 +3869,11 @@ fun main() {
             "{errors:?}"
         );
         assert!(
-            errors.iter().any(|e| e.message.contains("immutable group member `config.limit`")),
+            errors.iter().any(|e| e.message.contains("immutable group member `@config::limit`")),
             "{errors:?}"
         );
         assert!(
-            errors.iter().any(|e| e.message.contains("group `config` has no member `missing`")),
+            errors.iter().any(|e| e.message.contains("group `config` has no member `missing`; access members with `@config::member`")),
             "{errors:?}"
         );
         assert!(

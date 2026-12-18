@@ -131,8 +131,9 @@ An expression is anything that produces a value. Expressions include:
 - names of variables, parameters, and group members
 - function calls, method calls (`xs.get(0)`), struct construction
   (`Point(1, 2)`), and enum variant calls (`Shape.Circle(p, r)`)
-- field, group, and enum access with `.` (`p.x`, `settings.count`,
-  `Color.Red`)
+- field and enum access with `.` (`p.x`, `Color.Red`)
+- group member access with `@group::member` (`@settings::count`), or the
+  dotted form `settings.count`
 - arithmetic, comparison, and logic operators (`and`, `or`, `not`, with
   `&&`, `||`, `!` as aliases)
 - blocks, `if`, `while`, `for`, `match`, and `return`

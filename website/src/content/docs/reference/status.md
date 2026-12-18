@@ -19,8 +19,8 @@ below. It does not yet include every feature planned for the next version.
   and struct literal and pattern shorthand.
 - Pattern matching with values, names, conditions, and complete coverage
   checking.
-- Groups with `@group::member` access (or `group.member`), global setup order, local groups, and
-  changeable members.
+- Groups with `@group::member` access (or `group.member`), global setup
+  order, local groups, and changeable members.
 - Relative imports without a project file; each file loaded once, imported
   files first, and cycles rejected.
 - Growable `List<T>` with `list`, `push`, `list_get`, `list_set`, `list_pop`,

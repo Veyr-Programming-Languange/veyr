@@ -178,6 +178,18 @@
     "member-access": {
       "patterns": [
         {
+          "name": "meta.group-access.veyr",
+          "match": "@([A-Za-z_][A-Za-z0-9_]*)::([A-Za-z_][A-Za-z0-9_]*)",
+          "captures": {
+            "1": {
+              "name": "entity.name.namespace.veyr"
+            },
+            "2": {
+              "name": "variable.other.member.veyr"
+            }
+          }
+        },
+        {
           "name": "variable.other.member.veyr",
           "match": "(?<=\\.)[A-Za-z_][A-Za-z0-9_]*"
         }
@@ -187,7 +199,7 @@
       "patterns": [
         {
           "name": "keyword.operator.veyr",
-          "match": "\\.\\.=|\\.\\.|->|=>|==|!=|<=|>=|&&|\\|\\||[+\\-*/%<>=!.;]"
+          "match": "\\.\\.=|\\.\\.|->|=>|::|==|!=|<=|>=|&&|\\|\\||[+\\-*/%<>=!.;@]"
         }
       ]
     }

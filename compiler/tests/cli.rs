@@ -576,7 +576,7 @@ fun helper() {
     let out = veyrc().arg("check").arg(&src).output().unwrap();
     assert!(!out.status.success());
     let err = stderr_of(&out);
-    assert!(err.contains("immutable group member `config.limit`"), "{err}");
+    assert!(err.contains("immutable group member `@config::limit`"), "{err}");
     assert!(err.contains("cannot have type `Unit`"), "{err}");
     assert!(err.contains("undefined variable `local`"), "{err}");
 }
