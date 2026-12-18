@@ -433,6 +433,11 @@
 @media (max-width: 960px) {
   .docs-menu-toggle {
     display: flex;
+    position: sticky;
+    top: 66px;
+    z-index: 55;
+    margin-top: 0;
+    box-shadow: 0 10px 24px rgba(0, 0, 0, 0.28);
   }
 
   .docs-shell,
