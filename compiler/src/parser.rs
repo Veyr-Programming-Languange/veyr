@@ -999,12 +999,27 @@ impl Parser {
             }
             TokenKind::At => {
                 let at = self.advance();
-                self.error_here_note(
-                    "`@` group syntax was removed",
-                    "access a group member with a dot, for example `config.count`",
-                );
-                let _ = at;
-                Err(())
+                let group = self.expect_ident("group name after `@`")?;
+                if self.eat(&TokenKind::ColonColon).is_none() {
+                    self.error_here_note(
+                        "expected `::` after group name in `@group::member`",
+                        "use `@group::member` to access a group member",
+                    );
+                    return Err(());
+                }
+                let member = self.expect_ident("group member name after `::`")?;
+                let span = Span::new(at.span.start, member.span.end);
+                let base = Expr {
+                    kind: ExprKind::Ident(group.name),
+                    span: group.span,
+                };
+                Ok(Expr {
+                    kind: ExprKind::Field {
+                        base: Box::new(base),
+                        field: member,
+                    },
+                    span,
+                })
             }
             TokenKind::Ident(name) => {
                 let tok = self.advance();
@@ -1533,7 +1548,7 @@ fun main() {
     }
 
     #[test]
-    fn parses_group_dot_access() {
+    fn parses_group_dot_and_at_access() {
         let src = r#"
 group siswa {
     var berat = 40;
@@ -1541,6 +1556,9 @@ group siswa {
 fun main() {
     siswa.berat = siswa.berat + 1;
     println(siswa.berat);
+    println(@siswa::berat);
+    @siswa::berat = @siswa::berat + 1;
+    println(@siswa::berat);
 }
 "#;
         let (program, errors) = parse_src(src);
@@ -1549,10 +1567,12 @@ fun main() {
     }
 
     #[test]
-    fn rejects_legacy_group_and_enum_syntax_with_hints() {
+    fn at_group_access_requires_double_colon_and_enum_keeps_dot_hint() {
         let (_, errors) = parse_src("fun main() { println(@siswa.berat); }");
         assert!(
-            errors.iter().any(|e| e.message.contains("`@` group syntax was removed")),
+            errors
+                .iter()
+                .any(|e| e.message.contains("expected `::` after group name")),
             "{errors:?}"
         );
         let (_, errors) = parse_src("fun main() { let c = Color::Red; }");

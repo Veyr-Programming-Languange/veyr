@@ -906,9 +906,21 @@ fun parse_primary(allow_struct: Bool) -> Expr {
         return Expr { kind: ExprKind.ContinueExpr, start: start, end: peek_start() };
     }
     if check_punct("@") {
-        error_here_note("`@` group syntax was removed", "access a group member with a dot, for example `config.count`");
-        let _t = advance_token();
-        return Expr { kind: ExprKind.ErrorExpr, start: start, end: start };
+        let at = advance_token();
+        let grp = expect_ident_name("group name after `@`");
+        if not check_punct("::") {
+            error_here_note("expected `::` after group name in `@group::member`", "use `@group::member` to access a group member");
+            let end = peek_start();
+            return Expr { kind: ExprKind.ErrorExpr, start: at.start, end: end };
+        }
+        let _sep = advance_token();
+        let member = expect_ident_name("group member name after `::`");
+        let base = Expr { kind: ExprKind.IdentExpr(grp.name), start: grp.start, end: grp.end };
+        return Expr {
+            kind: ExprKind.FieldExpr(base, member),
+            start: at.start,
+            end: member.end,
+        };
     }
     if is_ident_kind(kind) {
         let ident = expect_ident_name("expression");

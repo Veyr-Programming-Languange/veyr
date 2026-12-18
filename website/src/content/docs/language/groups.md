@@ -1,6 +1,6 @@
 ---
 title: Groups
-description: "Keep related values together with named groups in VEYR, access them with group.member, and understand global and local groups."
+description: "Keep related values together with named groups in VEYR, access them with @group::member, and understand global and local groups."
 category: Language
 order: 46
 ---
@@ -41,9 +41,9 @@ function, or return it.
 
 ## Reading and changing members
 
-Access a member with `group_name.member_name`, using a dot `.`. The older `@`
-and `::` spellings are rejected with a hint to use the dot. Read a member like
-any value; assign to it to change it.
+Access a member with the signature form `@group_name::member_name`. The
+dotted form `group_name.member_name` also works. Read a member like any value;
+assign to it to change it.
 
 ```veyr title="group-basic.veyr"
 group settings {
@@ -52,10 +52,10 @@ group settings {
 }
 
 fun main() {
-    println(settings.name)
-    settings.count = settings.count + 1
-    settings.count = settings.count + 1
-    println(to_string(settings.count))
+    println(@settings::name)
+    @settings::count = @settings::count + 1
+    @settings::count = @settings::count + 1
+    println(to_string(@settings::count))
 }
 ```
 
@@ -64,19 +64,20 @@ demo
 2
 ```
 
-`settings.name` is a value of type `String`, so it can be passed to
-`println` or joined with `+`. `settings.count` is a `var` member, so it can
+`@settings::name` is a value of type `String`, so it can be passed to
+`println` or joined with `+`. `@settings::count` is a `var` member, so it can
 be assigned a new `Int`.
 
 ### What is not valid
 
-- `@group::member` and `group::member` are not valid VEYR. Write
+- `group::member` without `@` is not valid VEYR. Write `@group::member` or
   `group.member`.
-- `@` is not part of VEYR syntax at all; it is rejected with a migration hint.
+- `Shape::Circle` and other enum `::` paths are rejected with a hint to use
+  `Shape.Circle`.
 - A bare group name such as `settings` is not a value. The compiler notes that
-  it is a group and suggests `settings.member`.
-- `group.member` with a misspelled member name is an error; group access still
-  uses the same dot as fields and enum variants.
+  it is a group and suggests `@settings::member`.
+- A misspelled member name in `@settings::member` is an error and lists the
+  available members.
 
 ## Member types and mutation
 
@@ -84,15 +85,15 @@ Members can hold any type that can be represented at runtime: `Int`, `Float`,
 `Bool`, `String`, structs, enums, lists, and other values built from them.
 Members cannot be `Unit`.
 
-- A `let` member cannot be assigned. `g.name = ...` is a compile error.
-- A `var` member can be assigned. `g.name = ...` is allowed.
+- A `let` member cannot be assigned. `@g::name = ...` is a compile error.
+- A `var` member can be assigned. `@g::name = ...` is allowed.
 - Fields of a struct stored in a `var` member can be changed:
-  `g.point.x = 5`.
+  `@g::point.x = 5`.
 - Fields of a struct stored in a `let` member cannot be changed. The field
   belongs to an immutable place.
 - A list stored in a `let` member is still a shared list handle. You cannot
-  assign a different list to `g.xs`, but `push(g.xs, value)` and
-  `list_set(g.xs, i, value)` change the list's contents.
+  assign a different list to `@g::xs`, but `push(@g::xs, value)` and
+  `list_set(@g::xs, i, value)` change the list's contents.
 
 ```veyr title="group-mutation.veyr"
 struct Point {
@@ -108,15 +109,15 @@ group state {
 }
 
 fun main() {
-    state.mutable = state.mutable + 5;
-    state.point.x = 9;
+    @state::mutable = @state::mutable + 5;
+    @state::point.x = 9;
 
-    push(state.items, 42);
+    push(@state::items, 42);
 
-    println(to_string(state.immutable));
-    println(to_string(state.mutable));
-    println(to_string(state.point.x));
-    println(to_string(list_get(state.items, 0)));
+    println(to_string(@state::immutable));
+    println(to_string(@state::mutable));
+    println(to_string(@state::point.x));
+    println(to_string(list_get(@state::items, 0)));
 }
 ```
 
@@ -131,7 +132,7 @@ Trying to assign to a `let` member or to a field reached through one is a
 compile error:
 
 ```text
-error: cannot assign to immutable group member `state.immutable`; declare it with `var` in the group
+error: cannot assign to immutable group member `@state::immutable`; declare it with `var` in the group
 ```
 
 ```text
@@ -160,8 +161,8 @@ group defaults {
 }
 
 group totals {
-    var start = defaults.step + 1;
-    var doubled = double(defaults.step);
+    var start = @defaults::step + 1;
+    var doubled = double(@defaults::step);
 }
 
 fun double(n: Int) -> Int {
@@ -169,8 +170,8 @@ fun double(n: Int) -> Int {
 }
 
 fun main() {
-    println(to_string(totals.start));
-    println(to_string(totals.doubled));
+    println(to_string(@totals::start));
+    println(to_string(@totals::doubled));
 }
 ```
 
@@ -188,13 +189,13 @@ group counter {
 }
 
 fun bump(by: Int) {
-    counter.value = counter.value + by;
+    @counter::value = @counter::value + by;
 }
 
 fun main() {
     bump(3);
     bump(4);
-    println(to_string(counter.value));
+    println(to_string(@counter::value));
 }
 ```
 
@@ -221,8 +222,8 @@ fun count_rounds(limit: Int) -> Int {
         group round {
             var value = total + 2;
         }
-        round.value = round.value + 1;
-        total = total + round.value;
+        @round::value = @round::value + 1;
+        total = total + @round::value;
         n = n + 1;
     }
     total
@@ -237,7 +238,7 @@ fun main() {
 21
 ```
 
-In this example, `round` is created three times. Each time, `round.value`
+In this example, `round` is created three times. Each time, `@round::value`
 starts from `total + 2`, becomes `total + 3`, and is added to `total`. The
 total grows by `3`, then `6`, then `9`, reaching `21`. The local group does
 not keep its old value between rounds.
@@ -252,8 +253,8 @@ fun main() {
         var total = bonus + 1;
         let label = "round";
     }
-    round.total = round.total + 1;
-    println(round.label + ": " + to_string(round.total));
+    @round::total = @round::total + 1;
+    println(@round::label + ": " + to_string(@round::total));
 }
 ```
 
@@ -288,14 +289,14 @@ fun main() {
     group config {
         var label = "local";
     }
-    println(config.label);
+    println(@config::label);
     {
         group config {
             var label = "inner";
         }
-        println(config.label);
+        println(@config::label);
     }
-    println(config.label);
+    println(@config::label);
 }
 ```
 
@@ -323,11 +324,11 @@ group settings {
 }
 
 group derived {
-    let total = settings.base * settings.size;
+    let total = @settings::base * @settings::size;
 }
 
 fun main() {
-    println(to_string(derived.total));
+    println(to_string(@derived::total));
 }
 ```
 
@@ -351,7 +352,8 @@ one of them.
 
 ## Common mistakes
 
-- Writing `@group::member` or `group::member` instead of `group.member`.
+- Writing `group::member` or `Shape::Circle` instead of `@group::member` or
+  `group.member` and `Shape.Circle`.
 - Assigning to a `let` member, or changing a field reached through a `let`
   member.
 - Expecting a local group member to keep its value between loop iterations.

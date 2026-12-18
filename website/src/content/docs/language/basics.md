@@ -218,7 +218,8 @@ These messages point straight at the fix:
 - Writing `let mut x = 1;` produces a reminder to use `var x = 1;` instead.
 - Putting two statements on one line without `;` produces a hint that
   statements end at a newline or `;`.
-- Writing `@group::member` or `Shape::Circle` produces a hint to use the dot
-  form `group.member` or `Shape.Circle`.
+- Writing `Shape::Circle` produces a hint to use the dot form `Shape.Circle`.
+- Writing `group::member` without `@` is rejected; group members use
+  `@group::member` (or `group.member`).
 - Leaving out `main` produces `missing \`main\` function; a VEYR program needs
   \`fun main() { ... }\``.

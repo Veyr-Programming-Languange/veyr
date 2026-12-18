@@ -280,4 +280,4 @@ fun main() {
   block values.
 - [Structs](/docs/language/structs/) covers field access and mutation.
 - [Lists](/docs/language/lists/) covers list operations and sharing.
-- [Groups](/docs/language/groups/) covers group members and `group.member`.
+- [Groups](/docs/language/groups/) covers group members and `@group::member`.

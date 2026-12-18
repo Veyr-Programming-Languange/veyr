@@ -1116,7 +1116,7 @@ impl<'a> FnChecker<'a> {
                     let note = if let Some(binding) = self.lookup_group(name) {
                         let grp = self.group_name_of(binding);
                         Some(format!(
-                            "`{grp}` is a group; access its members with `{grp}.member`"
+                            "`{grp}` is a group; access its members with `@{grp}::member` (or `{grp}.member`)"
                         ))
                     } else if self.func_ids.contains_key(name) {
                         Some(format!("`{name}` is a function; call it with `{name}(...)`"))
@@ -3952,6 +3952,29 @@ fun main() {
 "#;
         assert!(check_src(src).is_ok());
     }
+    #[test]
+    fn group_at_access_typechecks() {
+        let src = r#"
+struct Point { x: Int, y: Int }
+enum Mood { Happy, Sad }
+group base { let step = 2; }
+group state {
+    let name = "s";
+    var score: Int = @base::step * 5;
+    var origin = Point { x: 1, y: 2 };
+    var mood = Mood.Happy;
+}
+fun main() {
+    println(@state::name);
+    @state::score = @state::score + 1;
+    @state::origin.x = 3;
+    println(@state::origin.x + @state::score);
+    println(match @state::mood { Mood.Happy => 1, Mood.Sad => 0 });
+}
+"#;
+        assert!(check_src(src).is_ok());
+    }
+
     #[test]
     fn field_assignment_requires_mutable_root_and_typechecks() {
         let good = r#"

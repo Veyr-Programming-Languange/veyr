@@ -19,7 +19,7 @@ below. It does not yet include every feature planned for the next version.
   and struct literal and pattern shorthand.
 - Pattern matching with values, names, conditions, and complete coverage
   checking.
-- Groups with `group.member` access, global setup order, local groups, and
+- Groups with `@group::member` access (or `group.member`), global setup order, local groups, and
   changeable members.
 - Relative imports without a project file; each file loaded once, imported
   files first, and cycles rejected.
@@ -61,16 +61,17 @@ below. It does not yet include every feature planned for the next version.
 - Iterator helpers such as `map` / `filter`, list slicing, and list patterns.
 - Design plan items that are not in yet: compiler directives (`#`),
   concurrency and threading, a profiler, formatter tools, a language server
-  (LSP), and package tools. The old `@` and `::` spellings are no longer part
-  of VEYR; both produce migration hints to use `.`.
+  (LSP), and package tools. Enum `::` paths such as `Shape::Circle` are
+  rejected with a hint to use `.`.
 
 ## Where it differs from the design plan
 
 - **Function keyword:** VEYR uses `fun` instead of the design plan's `fn`;
   `fn` and `func` are rejected with a hint about `fun`.
-- **Group and enum access:** a single dot accesses group members, enum
-  variants, and fields (`settings.count`, `Shape.Circle(r)`). The older `@`
-  and `::` forms are rejected with hints.
+- **Group and enum access:** group members use the signature
+  `@group::member` form (`@settings::count`), with `group.member` also
+  accepted. Fields and enum variants use a dot (`p.x`, `Shape.Circle(r)`);
+  enum `::` paths are rejected with a hint.
 - **Readable syntax:** statements end at a newline by default and semicolons
   are optional; `and` / `or` / `not` are the primary logic spellings; strings
   support `{expr}` interpolation; any function can be called as a method.

@@ -173,9 +173,10 @@ Two-character symbols are `->`, `=>`, `..`, `..=`, `==`, `!=`, `<=`, `>=`,
 `&&`, and `||`. Everything else is a single-character symbol. For example,
 `->` is one symbol, not `-` followed by `>`.
 
-The older `@` and `::` spellings are not part of VEYR. The compiler rejects
-them with a hint: write `config.count`, not `@config::count`, and
-`Shape.Circle(r)`, not `Shape::Circle(r)`.
+`@` starts a group member access such as `@config::count`. The `::` token is
+part of that form; enum paths keep using a dot, so `Shape::Circle(r)` is
+rejected with a hint to write `Shape.Circle(r)`. The dotted group form
+`config.count` also works.
 
 A character that is not part of VEYR produces an error. For example, a single
 `&` or `|` suggests the doubled form:

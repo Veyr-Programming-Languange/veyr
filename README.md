@@ -187,7 +187,7 @@ group settings {
 
 fun main() {
     let points: List<Point> = list()
-    for i in 0..settings.limit {
+    for i in 0..@settings::limit {
         points.push(Point(i, i * i))
     }
     var total = 0
@@ -195,7 +195,7 @@ fun main() {
         total = total + p.y
     }
     let ok = not (total == 0) and total < 100
-    println("{settings.label}: {total} ok={ok}")
+    println("{@settings::label}: {total} ok={ok}")
 }
 ```
 
@@ -264,8 +264,9 @@ More complete programs are in [`examples/`](examples).
 ### Groups
 
 A `group` gives related variables one name. Members are declared with `let`
-(read-only) or `var` (assignable) and read with a dot:
-`group_name.member_name`.
+(read-only) or `var` (assignable) and read with the `@` signature:
+`@group_name::member_name`. The dotted `group_name.member_name` form also
+works.
 
 ```veyr
 struct Student {
@@ -286,24 +287,24 @@ group siswa {
 }
 
 fun reward(points: Int) {
-    siswa.berat = siswa.berat + points
+    @siswa::berat = @siswa::berat + points
 }
 
 fun main() {
     reward(5)
-    println("{siswa.name}: {siswa.berat}")
-    println(siswa.info.berat)
+    println("{@siswa::name}: {@siswa::berat}")
+    println(@siswa::info.berat)
 
     // Local group: visible from here to the end of the block.
     group round {
-        var total = siswa.berat * 2
+        var total = @siswa::berat * 2
         let label = "round"
     }
-    round.total = round.total + 1
-    println("{round.label}: {round.total}")
+    @round::total = @round::total + 1
+    println("{@round::label}: {@round::total}")
 
-    siswa.status = Status.Graduated
-    println(match siswa.status {
+    @siswa::status = Status.Graduated
+    println(match @siswa::status {
         Status.Active => "active"
         Status.Graduated => "graduated"
     })
@@ -319,13 +320,15 @@ fun main() {
   time their declaration runs (for example, on every loop iteration). A local
   group may hide an outer group with the same name in a nested block.
 - `let` members cannot be assigned. `var` members can be reassigned, and
-  struct fields held in `var` members can be updated (`group.member.field = ...`).
-  Assigning a field inside a `let` member is rejected.
+  struct fields held in `var` members can be updated
+  (`@group::member.field = ...`). Assigning a field inside a `let` member is
+  rejected.
 - Member types come from the initializer unless annotated (`var count: Int = 0`).
   Members may hold any value type, including structs and enums. `Unit` members
   are not supported.
-- Group access uses the same dot as fields and enum variants. The old `@` and
-  `::` forms are rejected with hints to use `.`.
+- Group access has a distinctive `@group::member` form. The dotted
+  `group.member` form is also accepted. Fields, enum variants, and methods
+  use `.`.
 - Group names are unique in their scope and may not collide with variables,
   functions, types, builtins, or primitive type names.
 - A group is a namespace, not a value. It cannot be passed, returned, or
@@ -359,7 +362,8 @@ fun main() {
 - Calls, method calls, field access (`value.field`), positional struct values
   (`Point(1, 2)`), named struct values (`Point { x: 1, y: 2 }`), and enum
   variants (`Shape.Circle(p, r)`, `Color.Red`) are expressions.
-- Groups, fields, enum variants, and methods all use one dot `.`.
+- Group members use `@group::member` (or `group.member`); fields, enum
+  variants, and methods use `.`.
 
 ### Pattern matching
 
@@ -455,6 +459,7 @@ postfix     := primary ("(" args? ")" | "." ident ("(" args? ")")?)*
 primary     := literal | interpolated_string | ident
              | ident "(" args? ")"
              | ident "{" field_inits "}"
+             | "@" ident "::" ident
              | "(" expr ")" | "(" ")"
              | block | "if" ... | "while" ... | "for" ...
              | "match" ... | "return" expr? | "break" | "continue"
@@ -476,8 +481,9 @@ Functions are always declared with `fun`.
 
 Struct values accept named fields with shorthand (`Point { x, y }` is
 `Point { x: x, y: y }`) or positional construction (`Point(1, 2)`) in field
-order. Groups, fields, enum variants, and methods all use `.`; the old `@`
-and `::` forms are rejected with a migration hint.
+order. Group members use `@group::member` (with `group.member` also accepted);
+fields, enum variants, and methods use `.`. Enum paths such as `Shape::Circle`
+are rejected with a hint to use `.`.
 
 </details>
 
@@ -499,16 +505,16 @@ complete implementation of the v0.2 PRD.
   shortcuts `get`/`set`/`pop` map to `list_get`/`list_set`/`list_pop` unless a
   user function has that short name.
 - Named groups with global and local scope. Members are accessed as
-  `name.member`; `var` members can be reassigned, and struct fields inside
-  them can be read or updated. The old `@` and `::` forms are rejected with
-  migration hints.
+  `@name::member` (or `name.member`); `var` members can be reassigned, and
+  struct fields inside them can be read or updated. Enum `::` paths are
+  rejected with a hint to use `.`.
 - Structs and enums, including recursive and empty enums, payload variants,
   named struct literals, field shorthand, and positional construction.
 - Pattern matching with bindings, literals, guards, and coverage checking.
   Arms may be separated by commas or newlines.
 - Helpful errors for common Rust habits: `let mut` suggests `var`; same-line
-  statements without `;` explain newline or `;` termination; `@` and `::`
-  point to dot syntax.
+  statements without `;` explain newline or `;` termination; enum `::` points
+  to dot syntax.
 - Native code generation: the VEYR-written x86_64 backend emits GNU Intel
   assembly and the VEYR assembler writes a static executable directly. The
   Stage0 bootstrap uses Cranelift.
@@ -544,10 +550,11 @@ complete implementation of the v0.2 PRD.
   tuples beyond `Unit`, broader type inference, maps, `Option`/`Result`,
   `for` step syntax, and reverse ranges. Method-call syntax itself works for
   ordinary functions.
-- **Unsupported tooling and systems:** the Mark System (`@`), compiler
-  directives (`#`), concurrency and threads, a profiler, formatting, LSP, and
-  package tooling. `@` and `::` are not valid VEYR syntax and produce hints to
-  use `.`; `#` is a lexical error.
+- **Unsupported tooling and systems:** compiler directives (`#`), concurrency
+  and threads, a profiler, formatting, LSP, and package tooling. Enum `::`
+  paths such as `Shape::Circle` are rejected with a hint to use `.`; `#` is a
+  lexical error. The PRD Mark System is not implemented, but `@` itself is
+  part of VEYR for group member access (`@group::member`).
 - **Mutation:** `var` locals and `var` group members can be reassigned, and
   fields can be assigned through mutable places (`p.x = ...`, `p.inner.x = ...`,
   `g.p.x = ...`). Assigning through a `let` binding, a `let` group member, or a

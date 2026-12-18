@@ -950,7 +950,7 @@ fun check_expr(expr: Expr, expected: TypeExpect) -> HirExpr {
 
 fun undefined_variable_message(name: String) -> String {
     if find_group(name) >= 0 {
-        "undefined variable `" + name + "` (`" + name + "` is a group; access its members with `" + name + ".member`)"
+        "undefined variable `" + name + "` (`" + name + "` is a group; access its members with `@" + name + "::member` or `" + name + ".member`)"
     } else if find_func(name) >= 0 {
         "undefined variable `" + name + "` (`" + name + "` is a function; call it with `" + name + "(...)`)"
     } else if find_struct(name) >= 0 or find_enum(name) >= 0 {

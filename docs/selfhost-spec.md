@@ -24,9 +24,9 @@ is the operating system/process interface (Linux x86_64 syscalls).
    `and`/`or`/`not` (symbols remain aliases), newline statements with optional
    semicolons, `for` ranges and lists, method call syntax, string
    interpolation, named or positional struct construction with shorthand,
-   `group` with `group.member`, and diagnostics with file, line, column,
-   source snippet, and caret. The older `@` and `::` forms are rejected with
-   migration hints.
+   `group` with `@group::member` (or `group.member`), and diagnostics with
+   file, line, column, source snippet, and caret. Enum `::` paths are
+   rejected with a migration hint to use `.`.
 
 ## Bootstrap architecture
 
@@ -146,9 +146,9 @@ Still not implemented / known gaps:
   closures/function values, arrays/slices beyond `List<T>`, tuples beyond
   `Unit`, and inference beyond local initializers;
 - structural equality for structs/enums;
-- PRD Mark System directives (the old `@` and `::` syntax was removed in favor
-  of dot access), concurrency/threading, profiler, formatter, LSP, and package
-  tooling;
+- PRD Mark System directives (`@` exists for `@group::member` group access,
+  not directives), concurrency/threading, profiler, formatter, LSP, and
+  package tooling;
 - `-O`/`--release` is accepted by the CLI but code-generation optimization is
   currently a no-op;
 - the CLI reads the VEYR runtime source at compile time from the install
